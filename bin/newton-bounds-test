@@ -9,8 +9,7 @@
 # For each language we submit (where applicable):
 #   - hello world (default limits)         → expect Accepted
 #   - busy loop (cpu_time_limit=1)         → expect Time Limit Exceeded
-#   - 200 MB alloc (memory_limit=65536 KB) → expect Memory Limit Exceeded (cgroup-v2 OOM kill),
-#                                             or Runtime Error when the runtime fails the allocation itself
+#   - 200 MB alloc (memory_limit=65536 KB) → expect Memory Limit Exceeded (cgroup-v2 OOM kill)
 #   - 3009 CircuitRun under 64 MB          → expect runtime/memory failure; this is a
 #                                             low-memory floor probe, not emulated MCU OOM
 #
@@ -717,24 +716,24 @@ for mode in sync async; do
   run "C+Lex/Yacc TLE"   "$mode" 'Time Limit'  3010 "$CDLAB_TLE"   "$TLE_OPTS"
 
   echo "── OOM: memory_limit=65536 (64 MB), alloc 200 MB ──"
-  run "FreeBASIC OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 47   "$FBASIC_OOM"  "$OOM_OPTS"
-  run "C9.5 OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 50   "$C_OOM"       "$OOM_OPTS"
-  run "C++9.5 OOM"       "$mode" 'Runtime Error|Memory Limit|Killed' 54   "$CPP_OOM"     "$OOM_OPTS"
-  run "Go OOM"           "$mode" 'Runtime Error|Memory Limit|Killed' 60   "$GO_OOM"      "$OOM_OPTS"
-  run "Java OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 62   "$JAVA_OOM"    "$OOM_OPTS"
-  run "Python OOM"       "$mode" 'Runtime Error|Memory Limit|Killed' 71   "$PY_OOM"      "$OOM_OPTS"
-  run "Ruby OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 72   "$RUBY_OOM"    "$OOM_OPTS"
-  run "Rust OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 73   "$RUST_OOM"    "$OOM_OPTS"
-  run "TypeScript OOM"   "$mode" 'Runtime Error|Memory Limit|Killed' 74   "$TS_OOM"      "$OOM_OPTS"
-  run "Kotlin OOM"       "$mode" 'Runtime Error|Memory Limit|Killed' 78   "$KOTLIN_OOM"  "$OOM_OPTS"
-  run "R OOM"            "$mode" 'Runtime Error|Memory Limit|Killed' 80   "$R_OOM"       "$OOM_OPTS"
-  run "Scala OOM"        "$mode" 'Runtime Error|Memory Limit|Killed' 81   "$SCALA_OOM"   "$OOM_OPTS"
-  run "C# Mono OOM"      "$mode" 'Runtime Error|Memory Limit|Killed' 3006 "$CSHARP_OOM"  "$OOM_OPTS"
-  run "C# .NET 7 OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 3007 "$CSHARP_OOM"  "$OOM_OPTS"
-  run "C# .NET 8 OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 3008 "$CSHARP_OOM"  "$OOM_OPTS"
-  run "Node OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 1999 "$NODE_OOM"    "$OOM_OPTS"
-  run "Python ML OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 2000 "$PY_OOM"      "$OOM_OPTS"
-  run "C+Lex/Yacc OOM"   "$mode" 'Runtime Error|Memory Limit|Killed' 3010 "$CDLAB_OOM"   "$OOM_OPTS"
+  run "FreeBASIC OOM"    "$mode" 'Memory Limit Exceeded' 47   "$FBASIC_OOM"  "$OOM_OPTS"
+  run "C9.5 OOM"         "$mode" 'Memory Limit Exceeded' 50   "$C_OOM"       "$OOM_OPTS"
+  run "C++9.5 OOM"       "$mode" 'Memory Limit Exceeded' 54   "$CPP_OOM"     "$OOM_OPTS"
+  run "Go OOM"           "$mode" 'Memory Limit Exceeded' 60   "$GO_OOM"      "$OOM_OPTS"
+  run "Java OOM"         "$mode" 'Memory Limit Exceeded' 62   "$JAVA_OOM"    "$OOM_OPTS"
+  run "Python OOM"       "$mode" 'Memory Limit Exceeded' 71   "$PY_OOM"      "$OOM_OPTS"
+  run "Ruby OOM"         "$mode" 'Memory Limit Exceeded' 72   "$RUBY_OOM"    "$OOM_OPTS"
+  run "Rust OOM"         "$mode" 'Memory Limit Exceeded' 73   "$RUST_OOM"    "$OOM_OPTS"
+  run "TypeScript OOM"   "$mode" 'Memory Limit Exceeded' 74   "$TS_OOM"      "$OOM_OPTS"
+  run "Kotlin OOM"       "$mode" 'Memory Limit Exceeded' 78   "$KOTLIN_OOM"  "$OOM_OPTS"
+  run "R OOM"            "$mode" 'Memory Limit Exceeded' 80   "$R_OOM"       "$OOM_OPTS"
+  run "Scala OOM"        "$mode" 'Memory Limit Exceeded' 81   "$SCALA_OOM"   "$OOM_OPTS"
+  run "C# Mono OOM"      "$mode" 'Memory Limit Exceeded' 3006 "$CSHARP_OOM"  "$OOM_OPTS"
+  run "C# .NET 7 OOM"    "$mode" 'Memory Limit Exceeded' 3007 "$CSHARP_OOM"  "$OOM_OPTS"
+  run "C# .NET 8 OOM"    "$mode" 'Memory Limit Exceeded' 3008 "$CSHARP_OOM"  "$OOM_OPTS"
+  run "Node OOM"         "$mode" 'Memory Limit Exceeded' 1999 "$NODE_OOM"    "$OOM_OPTS"
+  run "Python ML OOM"    "$mode" 'Memory Limit Exceeded' 2000 "$PY_OOM"      "$OOM_OPTS"
+  run "C+Lex/Yacc OOM"   "$mode" 'Memory Limit Exceeded' 3010 "$CDLAB_OOM"   "$OOM_OPTS"
 
   echo "── CircuitRun low-memory floor: memory_limit=65536 (64 MB), valid blink ──"
   run "CircuitRun low memory" "$mode" 'Runtime Error|Memory Limit|Killed' 3009 "$CIRCUITRUN_ARDUINO_HELLO" "$CIRCUITRUN_LOW_MEMORY_OPTS" "$CIRCUITRUN_ARDUINO_STDIN"
