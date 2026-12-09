@@ -1,10 +1,10 @@
 # Compiler base is pinned to the commit SHA the compilers CI actually pushes;
 # the 0.x numbers in that repo are a doc convention, not published tags.
-# 86b41a5 = Newton-School/compilers#27 (label 0.41): CircuitRun ESP32-S3 Wi-Fi
-# and BLE for lane 3011, on top of #26's ESP32-S3 and #23's Tier 15 flex/bison
-# for lane 3010. Pushed by the compilers workflow as :<sha> and :latest
-# (digest sha256:ed01ff27…).
-FROM newtonschool/judge0-newton-compiler:86b41a5fd5479e8fa00641bb3c612aa4209704c4 AS production
+# PLACEHOLDER SHA, no image has this tag. It stands for the commit that
+# Newton-School/compilers#28 (label 0.42) gets on master: Tier 16 Solidity
+# (Foundry, solc) for lane 3012, on top of #27's ESP32-S3 Wi-Fi and BLE for
+# lane 3011 and #23's Tier 15 flex/bison for lane 3010.
+FROM newtonschool/judge0-newton-compiler:0000000000000000000000000000000000000000 AS production
 
 
 ENV JUDGE0_HOMEPAGE "https://judge0-public.newtonschool.co/"
