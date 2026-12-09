@@ -2,9 +2,9 @@
 # Run step of judge0 language 3012 for a test case that starts with "#!". Starts anvil, runs the test case as a script next to it, and prints only the lines its checks wrote.
 export CHAIN_LOG=/tmp/chain.log CHAIN_CONFIG=/tmp/chain.json CHAIN_CHECKS=/tmp/chain-checks CHAIN_ADMIN_CALL=/tmp/chain-admin-call
 
-chain_text() { printf '%s' "$1" | tr -s '[:space:]' ' ' | cut -c1-200; }
+chain_text() { printf '%s' "$1" | tr -s '[:space:]' ' '; }
 
-# check "name" "$actual" "$expected" writes one result line. cast prints a number as "100 [1e2]": the part in brackets is dropped. Hex values match in any letter case.
+# check "name" "$actual" "$expected" compares the whole values and writes one result line with the first 200 characters of each. cast prints a number as "100 [1e2]": the part in brackets is dropped. Hex values match in any letter case.
 check() {
     local name actual expected
     name=$(chain_text "$1")
@@ -15,9 +15,10 @@ check() {
         expected=${expected,,}
     fi
     if [ "${actual}" = "${expected}" ]; then
-        echo "PASS ${name}"
+        echo "PASS ${name:0:200}"
     else
-        echo "FAIL ${name}: got ${actual:-nothing}, expected ${expected}"
+        actual=${actual:0:200}
+        echo "FAIL ${name:0:200}: got ${actual:-nothing}, expected ${expected:0:200}"
     fi >> "${CHAIN_CHECKS}"
     return 0
 }

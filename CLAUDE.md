@@ -295,11 +295,23 @@ language ids exist and what they invoke. Editing it requires a
     chain script `forge` is `newton-solidity-forge`, which does the same
     for a `forge script` that reaches anvil's admin methods through
     `vm.rpc`.
+  - A test must reach the student's code through calls to a deployed
+    contract. Student code that runs inside the test contract (an
+    internal library function, a contract the test inherits) passes the
+    cheatcode check as the test contract, and can end the test as a pass
+    before its assertions run. For a library, deploy a small contract
+    that wraps it and call that.
   - A chain script gets `DEPLOYER`, `ALICE`, `BOB` and their `_KEY`
     variables, `deploy`, `check` and `calc` in bash, and `test`,
     `assert`, `artifact`, `ethers`, `provider`, `deployer`, `alice`,
     `bob` in Node. ethers is loaded from Node's global folder because
     isolate does not pass `NODE_PATH`.
+  - `check` compares the whole values; a result line shows the first 200
+    characters of each.
+  - A chain script must not leave a process running. The run waits for
+    every process that holds the script's output, so `sleep 300 &` ends
+    at the wall time limit with no result lines. `wait` for a background
+    job, or start it with `> /dev/null 2>&1 &`.
 
 ## Build commands
 

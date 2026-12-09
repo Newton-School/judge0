@@ -72,14 +72,14 @@ t_mem() {
     _check_resp "$name" "$lid" "$expected" "$resp"
 }
 
-# t_stdin <name> <language_id> <source_code> <stdin> <expected_substring>
+# t_stdin <name> <language_id> <source_code> <stdin> <expected_substring> [<limits_json>]
 # Same as t() but also sends a stdin payload — used by HDL where the test
 # script lives in stdin and the chip definition lives in source_code.
 t_stdin() {
-    local name="$1" lid="$2" src="$3" stdin="$4" expected="$5"
+    local name="$1" lid="$2" src="$3" stdin="$4" expected="$5" limits="${6:-null}"
     local payload resp
-    payload="$(jq -nc --arg sc "$src" --arg si "$stdin" --argjson lid "$lid" \
-        '{language_id:$lid, source_code:$sc, stdin:$si}')"
+    payload="$(jq -nc --arg sc "$src" --arg si "$stdin" --argjson lid "$lid" --argjson limits "$limits" \
+        '{language_id:$lid, source_code:$sc, stdin:$si} + ($limits // {})')"
     resp="$(curl -s -X POST "${URL}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output" \
         -H 'Content-Type: application/json' -d "$payload")"
     _check_resp "$name" "$lid" "$expected" "$resp"
@@ -1035,10 +1035,12 @@ section "Solidity (3012)"
 # ────────────────────────────────────────────────────────────────────────
 # A failing test still ends Accepted here: the run step exits 0 and no
 # expected output is sent, so the FAIL line is what the case checks.
+# newton-api sends these limits with a Solidity run. The server's own defaults are looser, so a thread, file size or time problem would pass without them.
+LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"memory_limit":256000,"stack_limit":64000,"max_processes_and_or_threads":60,"enable_per_process_and_thread_time_limit":false,"enable_per_process_and_thread_memory_limit":false,"max_file_size":1024}'
 t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
-    $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3'
-t_stdin "Chain script in bash (3012)"         3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_BASH" "PASS count after add"
-t_stdin "Chain script in Node, ethers (3012)" 3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_NODE" "PASS count after add"
+    $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3' "$LIMITS_SOLIDITY"
+t_stdin "Chain script in bash (3012)"         3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_BASH" "PASS count after add" "$LIMITS_SOLIDITY"
+t_stdin "Chain script in Node, ethers (3012)" 3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_NODE" "PASS count after add" "$LIMITS_SOLIDITY"
 t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
 
 # Archived languages are intentionally not tested here — the smoke test
