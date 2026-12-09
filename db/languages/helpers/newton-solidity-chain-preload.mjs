@@ -29,7 +29,7 @@ process.once('beforeExit', async () => {
     try {
       await body();
     } catch (error) {
-      line = `FAIL ${text(name)}: ${text(error.shortMessage || error.message || error)}`;
+      line = `FAIL ${text(name)}: ${text(error?.shortMessage || error?.message || error)}`;
     }
     fs.appendFileSync(process.env.CHAIN_CHECKS, `${line}\n`);
   }

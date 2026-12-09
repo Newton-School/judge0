@@ -53,6 +53,8 @@ if [[ "${PIPESTATUS[*]}" != "0 0" ]]; then
     echo "The results of the test run could not be read. The run may have passed its memory limit: fewer tests, or fewer calls in each test, need less memory." >&2
     exit 1
 fi
+# Lines past 500, and characters past 400 in one line, are cut, so the run's stderr stays under the file size limit.
 printf '%s' "${result}" | jq -r '
     to_entries[] | .value.test_results | to_entries[] | select((.value.decoded_logs | length) > 0)
-    | "[" + .key + "]", (.value.decoded_logs[] | "  " + .)' >&2
+    | "[" + .key + "]", (.value.decoded_logs[] | "  " + .)' \
+    | LC_ALL=C sed -n -E 's/^(.{400}).+/\1.../; 1,500p; 501s/.*/... (more lines are cut)/p' >&2

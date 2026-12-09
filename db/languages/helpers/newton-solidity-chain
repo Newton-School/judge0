@@ -6,12 +6,15 @@ chain_text() { printf '%s' "$1" | tr -s '[:space:]' ' '; }
 
 chain_cut() { if [ "${#1}" -gt 200 ]; then printf '%s...' "${1:0:200}"; else printf '%s' "$1"; fi; }
 
-# check "name" "$actual" "$expected" compares the whole values and writes one result line. An empty actual value fails: a call that reverts prints nothing. cast's note after a number ("100000 [1e5]") is dropped on both sides, and a value that is one hex string matches in any letter case.
+# chain_value drops cast's note after a number ("100000 [1e5]") and lowers the letter case of addresses, which cast prints checksummed and anvil's account list does not.
+chain_value() { chain_text "$1" | sed -E 's/([0-9]) \[-?[0-9]+(\.[0-9]+)?e[0-9]+\]/\1/g; s/\b0x[0-9a-fA-F]{40}\b/\L&/g'; }
+
+# check "name" "$actual" "$expected" compares the whole values, after chain_value, and writes one result line. An empty actual value fails: a call that reverts prints nothing. A value that is one hex string matches in any letter case.
 check() {
     local name actual expected
     name=$(chain_text "$1")
-    actual=$(chain_text "$2" | sed -E 's/([0-9]) \[-?[0-9]+(\.[0-9]+)?e[0-9]+\]/\1/g')
-    expected=$(chain_text "$3" | sed -E 's/([0-9]) \[-?[0-9]+(\.[0-9]+)?e[0-9]+\]/\1/g')
+    actual=$(chain_value "$2")
+    expected=$(chain_value "$3")
     if [[ "${actual}" =~ ^0x[0-9a-fA-F]+$ && "${expected}" =~ ^0x[0-9a-fA-F]+$ ]]; then
         actual=${actual,,}
         expected=${expected,,}
@@ -27,25 +30,34 @@ check() {
 
 # deploy Name [constructor signature and arguments] sends the bytecode the compile step made and prints the new address. forge create compiles the file again, which takes about 160 MB.
 deploy() {
-    local name=$1
+    local name=$1 address
     shift
     if [ ! -e "out/Solution.sol/${name}.json" ]; then
         echo "deploy: the solution has no contract named ${name}" >&2
+        echo "FAIL deploy $(chain_cut "$(chain_text "${name}")"): the solution has no contract with this name" >> "${CHAIN_CHECKS}"
         return 1
     fi
-    cast send --private-key "${DEPLOYER_KEY}" --json --create "$(jq -r .bytecode.object "out/Solution.sol/${name}.json")" "$@" | jq -r .contractAddress
+    address=$(cast send --private-key "${DEPLOYER_KEY}" --json --create "$(jq -r .bytecode.object "out/Solution.sol/${name}.json")" "$@" | jq -r 'select(.status == "0x1") | .contractAddress')
+    # A failed deploy must not end as an empty address: every revert check on it would pass.
+    if [[ ! "${address}" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
+        echo "FAIL deploy $(chain_cut "$(chain_text "${name}")"): the contract could not be deployed" >> "${CHAIN_CHECKS}"
+        return 1
+    fi
+    echo "${address}"
 }
 
 # calc "$a - $b * 0x1f" does whole-number arithmetic of any size. bash's own $(( )) stops at 64 bits, and a balance in wei does not fit.
 calc() {
-    if [[ ! "$*" =~ ^[0-9a-fA-FxX+*/%()\ -]+$ ]]; then
+    local expression
+    expression=$(chain_value "$*")
+    if [[ ! "${expression}" =~ ^[0-9a-fA-FxX+*/%()\ -]+$ ]]; then
         echo "calc: only whole numbers and + - * / % ( ) are allowed, got: $*" >&2
         return 1
     fi
     node -e 'try { console.log(String(eval(process.argv[1]))) } catch (error) { console.error("calc: cannot work out: " + process.argv[2]); process.exitCode = 1 }' \
-        "$(printf '%s' "$*" | sed -E 's/(0[xX][0-9a-fA-F]+|[0-9]+)/\1n/g')" "$*"
+        "$(printf '%s' "${expression}" | sed -E 's/(0[xX][0-9a-fA-F]+|[0-9]+)/\1n/g')" "$*"
 }
-export -f chain_text chain_cut check deploy calc
+export -f chain_text chain_cut chain_value check deploy calc
 
 # A test case saved from a web form has CRLF line ends, which would break its first line.
 tr -d '\r' < test/Solution.t.sol > chain-script && rm test/Solution.t.sol
@@ -61,13 +73,15 @@ esac
 : > "${CHAIN_CHECKS}"
 anvil --host 127.0.0.1 --port 8545 --config-out "${CHAIN_CONFIG}" > "${CHAIN_LOG}" 2>&1 &
 chain=$!
-# 150 tries take about 4 s, so the message below still fits in a 6 s wall time limit. A chain that has exited ends the wait at once.
-for _ in $(seq 1 150); do
+# The wait ends after 4 s of wall time, so the message below still fits in a 6 s wall time limit. A chain that has exited ends the wait at once.
+deadline=$(( ${EPOCHREALTIME//[!0-9]/} + 4000000 ))
+while (( ${EPOCHREALTIME//[!0-9]/} < deadline )); do
     (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null && [ -s "${CHAIN_CONFIG}" ] && break
     kill -0 "${chain}" 2> /dev/null || break
     sleep 0.02
 done
-if ! (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null; then
+# With network access on, the port can belong to another run's chain, so this run's own anvil must still be running.
+if ! kill -0 "${chain}" 2> /dev/null || [ ! -s "${CHAIN_CONFIG}" ] || ! (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null; then
     echo "The local chain did not start." >&2
     cat "${CHAIN_LOG}" >&2
     exit 1
@@ -80,23 +94,34 @@ for index in 0 1 2; do
 done
 # A script's "forge" is newton-solidity-forge, found first on PATH. The folder is in the sandbox because /tmp may not run programs.
 mkdir chain-bin && ln -s /usr/local/bin/newton-solidity-forge chain-bin/forge
+# Lines past 500, and characters past 400 in one line, are cut, so the run's stderr stays under the file size limit.
+cut_lines='s/^(.{400}).+/\1.../; 1,500p; 501s/.*/... (more lines are cut)/p'
 # The script's own output goes to stderr: a contract can print text through console.log, and that text must not reach the compared output.
-# sed -u: when the sandbox stops a script that hangs, the lines printed up to then are already written.
-PATH="${PWD}/chain-bin:${PATH}" "${script[@]}" < /dev/null 2>&1 | sed -u '/^logsBloom /d' >&2
+# sed -u: when the sandbox stops a script that hangs, the lines printed up to then are already written. sed reads on after the cut, so the script never writes to a closed pipe.
+PATH="${PWD}/chain-bin:${PATH}" "${script[@]}" < /dev/null 2>&1 | LC_ALL=C sed -u -n -E "/^logsBloom /d; ${cut_lines}" >&2
 status=${PIPESTATUS[0]}
+chain_stopped=no
+kill -0 "${chain}" 2> /dev/null || chain_stopped=yes
 kill "${chain}" 2> /dev/null
 wait "${chain}" 2> /dev/null
+if [ "${chain_stopped}" = yes ]; then
+    echo "The local chain stopped during the test, for example because it ran out of memory or console.log printed more than the file size limit allows. No check is counted." >&2
+    status=1
+elif [ -e "${CHAIN_ADMIN_CALL}" ]; then
+    echo "FAIL a deploy script reached the chain outside its broadcast (vm.rpc). No check is counted."
+    status=0
+elif [ -s "${CHAIN_CHECKS}" ]; then
+    cat "${CHAIN_CHECKS}"
+    # A script that made checks has given its result: a failing last command, such as a call the student's contract refuses, is not a Runtime Error.
+    status=0
+else
+    echo 'No checks ran. In a bash script: check "name" "$actual" "$expected". In a Node script: test("name", async () => { ... }).'
+fi
 {
     echo
     echo "--- chain log (anvil): transactions, and console.log lines from contracts ---"
     awk '/^Listening on/ { on = 1; next } on' "${CHAIN_LOG}" \
-        | grep -v -E '^([a-z]+_[A-Za-z0-9]+|RPC request failed.*|[[:space:]]*Block (Hash|Time):.*|[[:space:]]*)$'
+        | grep -v -E '^([a-z]+_[A-Za-z0-9]+|RPC request failed.*|[[:space:]]*Block (Hash|Time):.*|[[:space:]]*)$' \
+        | LC_ALL=C sed -n -E "${cut_lines}"
 } >&2
-if [ -e "${CHAIN_ADMIN_CALL}" ]; then
-    echo "FAIL a deploy script reached the chain outside its broadcast (vm.rpc). No check is counted."
-elif [ -s "${CHAIN_CHECKS}" ]; then
-    cat "${CHAIN_CHECKS}"
-else
-    echo 'No checks ran. In a bash script: check "name" "$actual" "$expected". In a Node script: test("name", async () => { ... }).'
-fi
 exit "${status}"

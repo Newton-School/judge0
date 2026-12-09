@@ -23,3 +23,8 @@ lint_on_build = false
 [fuzz]
 # Fixed seed: the same submission always gets the same verdict.
 seed = "0x1"
+
+[invariant]
+# Foundry's default of 256 runs of depth 500 takes more than 2 s of CPU even for a one-function contract (arm64). A test can raise both with an inline forge-config comment.
+runs = 16
+depth = 50

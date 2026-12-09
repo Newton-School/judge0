@@ -273,7 +273,14 @@ language ids exist and what they invoke. Editing it requires a
     stdout with `expected_output` (Wrong Answer). Exit 1 (Runtime Error)
     means the test file did not compile with the contract, the run
     stopped before it produced results, or the results could not be read
-    (the memory limit stopped the step that prints them).
+    (the memory limit stopped the step that prints them). A chain script
+    that wrote a check line ends 0 whatever its last command returned; one
+    that wrote none ends with the script's own exit code; one whose chain
+    stopped ends 1 with "The local chain stopped during the test".
+  - stderr is cut to 500 lines of 400 characters in each part (a test
+    file's `console.log` lines; a chain script's own output; the chain
+    log), so it stays under `max_file_size`. anvil writes its log to a
+    file, so a contract that logs past `max_file_size` stops the chain.
   - isolate deletes symbolic links from the box when a step ends, so
     `run_cmd` makes the `lib` link to `/usr/local/share/solidity-lib`
     again. Don't replace the link with a copy: that writes 3.9 MB of
@@ -296,6 +303,17 @@ language ids exist and what they invoke. Editing it requires a
     chain script `forge` is `newton-solidity-forge`, which does the same
     for a `forge script` that reaches anvil's admin methods through
     `vm.rpc`.
+  - An invariant test's handler is not the test contract, so it can't
+    call cheatcodes either. For calls from several users, send the
+    handler's calls through small forwarding contracts
+    (`function send(address target, bytes calldata data) external`
+    that does `target.call(data)`), or skip the handler: target the
+    student's contract and list the callers with `targetSender` in
+    `setUp`. Invariant tests run 16 runs of depth 50 (`[invariant]` in
+    `newton-solidity-foundry.toml`, raised per test with an inline
+    `forge-config` comment) with the fuzz seed. A contract with two
+    `invariant_` functions gave one result line, so give each invariant
+    its own test contract.
   - A test must reach the student's code through calls to a deployed
     contract. Student code that runs inside the test contract (an
     internal library function, a contract the test inherits) passes the
@@ -320,10 +338,21 @@ language ids exist and what they invoke. Editing it requires a
     that a call reverts, compare
     `$(cast call ... > /dev/null 2>&1 && echo ok || echo reverted)` with
     `reverted`. cast's note after a number (`100000 [1e5]`) is dropped on
-    both sides. A result line shows the first 200 characters of each
+    both sides and in `calc`, and an address anywhere in a value matches
+    in any letter case (cast prints addresses checksummed, `$ALICE` is
+    lower case). A result line shows the first 200 characters of each
     value, with `...` when it is longer.
-  - When anvil exits or does not answer within about 4 s, the run ends
-    with exit 1 and "The local chain did not start." on stderr.
+  - `deploy` writes `FAIL deploy <Name>: ...` and returns 1 when it
+    cannot deploy, because a revert check on an empty address passes.
+    For an address that comes another way (a `forge script`), check that
+    it holds code first:
+    `check "Bank deployed" "$(cast code "$bank" 2>/dev/null | grep -q '^0x.' && echo yes || echo no)" yes`.
+    To check that a constructor reverts, use `cast send --create`, not
+    `deploy`.
+  - When anvil exits, does not answer within 4 s of wall time, or the
+    port answers but this run's anvil has exited (another run's chain,
+    with network access on), the run ends with exit 1 and "The local
+    chain did not start." on stderr.
   - A chain script must not leave a process running. The run waits for
     every process that holds the script's output, so `sleep 300 &` ends
     at the wall time limit with no result lines. `wait` for a background
