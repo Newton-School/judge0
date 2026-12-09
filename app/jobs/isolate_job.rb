@@ -426,7 +426,7 @@ class IsolateJob < ApplicationJob
     if status == "TO"
       return Status.tle
     elsif cg_oom_killed && ["RE", "SG"].include?(status)
-      # cg-oom-killed is also set when only a child process was killed, so a run that still finished is judged on its output.
+      # cg-oom-killed is also set when only a child process was killed, so a run that exits 0 is judged on its output.
       return Status.mle
     elsif status == "SG"
       return Status.find_runtime_error_by_status_code(exit_signal)
