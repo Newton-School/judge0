@@ -1,0 +1,25 @@
+# Project settings for judge0 language 3012. newton-solidity-build copies this file into the sandbox as foundry.toml.
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+cache_path = "cache"
+solc = "/usr/local/bin/solc"
+auto_detect_solc = false
+offline = true
+# No file reads from contracts: the default lets a submission read the compiled test artifacts in out/.
+fs_permissions = []
+# Foundry's default is 1073741824. With it, a loop that writes storage fills the sandbox's memory before its gas runs out.
+gas_limit = 100000000
+remappings = [
+    "forge-std/=lib/forge-std/src/",
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+]
+
+[lint]
+lint_on_build = false
+
+[fuzz]
+# Fixed seed: the same submission always gets the same verdict.
+seed = "0x1"

@@ -40,6 +40,10 @@
 #                         (a 3010 CE here reads as status '?' in sync mode and as a
 #                         poll timeout in async); bin/newton-smoke-test checks it with
 #                         base64_encoded=true.
+#   - 3012 Solidity — HELLO is a Foundry test file in stdin. TLE/OOM are chain scripts
+#                     (stdin starting with "#!"): BASH_TLE in bash, NODE_OOM in Node. A
+#                     contract cannot be the probe: the EVM gas limit ends a looping call
+#                     as a failed test, which is status Accepted with a FAIL line.
 #   - 43 Plain Text — HELLO only (cat-based; can't busy-loop or alloc).
 #   - 45 NASM   — HELLO + TLE  (raw-asm OOM via brk/mmap is impractical here)
 #   - 46 Bash   — HELLO + TLE  (bash mass-alloc is awkward)
@@ -645,6 +649,29 @@ CDLAB_OOM="
 /* ==== FILE: main.c ==== */
 $C_OOM"
 
+# Solidity 3012 — stdin is the test case: a Foundry test file, or a script run
+# next to a local chain (anvil) when it starts with "#!".
+SOLIDITY_HELLO='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+contract Counter {
+    uint256 public count;
+    function add(uint256 amount) external { count += amount; }
+}'
+SOLIDITY_HELLO_STDIN='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {TestBase} from "forge-std/Base.sol";
+import {StdAssertions} from "forge-std/StdAssertions.sol";
+import {Counter} from "../src/Solution.sol";
+contract CounterTest is TestBase, StdAssertions {
+    Counter counter = new Counter();
+    function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }
+}'
+# Built from BASH_TLE / NODE_OOM so the 3012 probes stay identical to ids 46 and 1999.
+SOLIDITY_TLE_STDIN="#!/bin/bash
+$BASH_TLE"
+SOLIDITY_OOM_STDIN="#!/usr/bin/env node
+$NODE_OOM"
+
 # ── plan ──
 TLE_OPTS='{"cpu_time_limit":1,"wall_time_limit":5}'
 CIRCUITRUN_OPTS='{"memory_limit":256000}'   # 3009 compiles in its run step
@@ -687,6 +714,7 @@ for mode in sync async; do
   run "CircuitRun S3 3011" "$mode" 'Accepted' 3011 "$CIRCUITRUN_ESP32_S3_HELLO" '{}' "$CIRCUITRUN_ESP32_S3_STDIN" 'CIRCUITRUN_EVALUATE_ACCEPTED'
   run "CircuitRun S3 radio" "$mode" 'Accepted' 3011 "$CIRCUITRUN_ESP32_S3_RADIO_BUILD" '{}' "$CIRCUITRUN_ESP32_S3_RADIO_BUILD_STDIN" 'CIRCUITRUN_EVALUATE_ACCEPTED'
   run "C+Lex/Yacc 3010"  "$mode" 'Accepted' 3010 "$CDLAB_HELLO" '{}' "$CDLAB_HELLO_STDIN" 'Hello, Newton!'
+  run "Solidity 3012"    "$mode" 'Accepted' 3012 "$SOLIDITY_HELLO" '{}' "$SOLIDITY_HELLO_STDIN" 'PASS test_Add()'
 
   echo "── TLE: cpu_time_limit=1, busy loop ──"
   run "NASM TLE"         "$mode" 'Time Limit'  45   "$NASM_TLE"    "$TLE_OPTS"
@@ -714,6 +742,7 @@ for mode in sync async; do
   run "CircuitRun S3 TLE" "$mode" 'Time Limit' 3011 "$CIRCUITRUN_ESP32_S3_POLL" "$TLE_OPTS" "$CIRCUITRUN_ESP32_S3_POLL_STDIN"
   run "CircuitRun S3 MQTT TLE" "$mode" 'Time Limit' 3011 "$CIRCUITRUN_ESP32_S3_MQTT_BUSY" "$CIRCUITRUN_TLE_OPTS" "$CIRCUITRUN_ESP32_S3_MQTT_BUSY_STDIN"
   run "C+Lex/Yacc TLE"   "$mode" 'Time Limit'  3010 "$CDLAB_TLE"   "$TLE_OPTS"
+  run "Solidity TLE"     "$mode" 'Time Limit'  3012 "$SOLIDITY_HELLO" "$TLE_OPTS" "$SOLIDITY_TLE_STDIN"
 
   echo "── OOM: memory_limit=65536 (64 MB), alloc 200 MB ──"
   run "FreeBASIC OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 47   "$FBASIC_OOM"  "$OOM_OPTS"
@@ -734,6 +763,7 @@ for mode in sync async; do
   run "Node OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 1999 "$NODE_OOM"    "$OOM_OPTS"
   run "Python ML OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 2000 "$PY_OOM"      "$OOM_OPTS"
   run "C+Lex/Yacc OOM"   "$mode" 'Runtime Error|Memory Limit|Killed' 3010 "$CDLAB_OOM"   "$OOM_OPTS"
+  run "Solidity OOM"     "$mode" 'Runtime Error|Memory Limit|Killed' 3012 "$SOLIDITY_HELLO" "$OOM_OPTS" "$SOLIDITY_OOM_STDIN"
 
   echo "── CircuitRun low-memory floor: memory_limit=65536 (64 MB), valid blink ──"
   run "CircuitRun low memory" "$mode" 'Runtime Error|Memory Limit|Killed' 3009 "$CIRCUITRUN_ARDUINO_HELLO" "$CIRCUITRUN_LOW_MEMORY_OPTS" "$CIRCUITRUN_ARDUINO_STDIN"

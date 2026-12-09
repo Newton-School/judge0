@@ -1,0 +1,97 @@
+#!/bin/bash
+# Run step of judge0 language 3012 for a test case that starts with "#!". Starts anvil, runs the test case as a script next to it, and prints only the lines its checks wrote.
+export CHAIN_LOG=/tmp/chain.log CHAIN_CONFIG=/tmp/chain.json CHAIN_CHECKS=/tmp/chain-checks CHAIN_ADMIN_CALL=/tmp/chain-admin-call
+
+chain_text() { printf '%s' "$1" | tr -s '[:space:]' ' ' | cut -c1-200; }
+
+# check "name" "$actual" "$expected" writes one result line. cast prints a number as "100 [1e2]": the part in brackets is dropped. Hex values match in any letter case.
+check() {
+    local name actual expected
+    name=$(chain_text "$1")
+    actual=$(chain_text "$2" | sed -E 's/ \[[0-9.e+-]+\]$//')
+    expected=$(chain_text "$3")
+    if [[ "${actual}" =~ ^0x[0-9a-fA-F]+$ && "${expected}" =~ ^0x[0-9a-fA-F]+$ ]]; then
+        actual=${actual,,}
+        expected=${expected,,}
+    fi
+    if [ "${actual}" = "${expected}" ]; then
+        echo "PASS ${name}"
+    else
+        echo "FAIL ${name}: got ${actual:-nothing}, expected ${expected}"
+    fi >> "${CHAIN_CHECKS}"
+    return 0
+}
+
+# deploy Name [constructor signature and arguments] sends the bytecode the compile step made and prints the new address. forge create compiles the file again, which takes about 160 MB.
+deploy() {
+    local name=$1
+    shift
+    if [ ! -e "out/Solution.sol/${name}.json" ]; then
+        echo "deploy: the solution has no contract named ${name}" >&2
+        return 1
+    fi
+    cast send --private-key "${DEPLOYER_KEY}" --json --create "$(jq -r .bytecode.object "out/Solution.sol/${name}.json")" "$@" | jq -r .contractAddress
+}
+
+# calc "$a - $b * 0x1f" does whole-number arithmetic of any size. bash's own $(( )) stops at 64 bits, and a balance in wei does not fit.
+calc() {
+    if [[ ! "$*" =~ ^[0-9a-fA-FxX+*/%()\ -]+$ ]]; then
+        echo "calc: only whole numbers and + - * / % ( ) are allowed, got: $*" >&2
+        return 1
+    fi
+    node -e 'try { console.log(String(eval(process.argv[1]))) } catch (error) { console.error("calc: cannot work out: " + process.argv[2]); process.exitCode = 1 }' \
+        "$(printf '%s' "$*" | sed -E 's/(0[xX][0-9a-fA-F]+|[0-9]+)/\1n/g')" "$*"
+}
+export -f chain_text check deploy calc
+
+# A test case saved from a web form has CRLF line ends, which would break its first line.
+tr -d '\r' < test/Solution.t.sol > chain-script && rm test/Solution.t.sol
+case "$(head -n 1 chain-script)" in
+    *node*) mv chain-script chain-script.mjs; script=(node --import /usr/local/bin/newton-solidity-chain-preload.mjs chain-script.mjs) ;;
+    # set -v prints each script line before running it, so the error tab reads as commands then output. Given as bash -v it also prints the functions exported above.
+    *bash* | *sh) script=(bash -c 'set -v; . ./chain-script') ;;
+    *)
+        echo "A chain script starts with #!/bin/bash or #!/usr/bin/env node. This one starts with: $(head -n 1 chain-script | cut -c1-80)" >&2
+        exit 1
+        ;;
+esac
+: > "${CHAIN_CHECKS}"
+anvil --host 127.0.0.1 --port 8545 --config-out "${CHAIN_CONFIG}" > "${CHAIN_LOG}" 2>&1 &
+chain=$!
+for _ in $(seq 1 250); do
+    (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null && [ -s "${CHAIN_CONFIG}" ] && break
+    sleep 0.02
+done
+if ! (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null; then
+    echo "The local chain did not start." >&2
+    cat "${CHAIN_LOG}" >&2
+    exit 1
+fi
+export ETH_RPC_URL=http://127.0.0.1:8545
+names=(DEPLOYER ALICE BOB)
+for index in 0 1 2; do
+    export "${names[index]}=$(jq -r ".available_accounts[${index}]" "${CHAIN_CONFIG}")"
+    export "${names[index]}_KEY=$(jq -r ".private_keys[${index}]" "${CHAIN_CONFIG}")"
+done
+# A script's "forge" is newton-solidity-forge, found first on PATH. The folder is in the sandbox because /tmp may not run programs.
+mkdir chain-bin && ln -s /usr/local/bin/newton-solidity-forge chain-bin/forge
+# The script's own output goes to stderr: a contract can print text through console.log, and that text must not reach the compared output.
+# sed -u: when the sandbox stops a script that hangs, the lines printed up to then are already written.
+PATH="${PWD}/chain-bin:${PATH}" "${script[@]}" < /dev/null 2>&1 | sed -u '/^logsBloom /d' >&2
+status=${PIPESTATUS[0]}
+kill "${chain}" 2> /dev/null
+wait "${chain}" 2> /dev/null
+{
+    echo
+    echo "--- chain log (anvil): transactions, and console.log lines from contracts ---"
+    awk '/^Listening on/ { on = 1; next } on' "${CHAIN_LOG}" \
+        | grep -v -E '^([a-z]+_[A-Za-z0-9]+|RPC request failed.*|[[:space:]]*Block (Hash|Time):.*|[[:space:]]*)$'
+} >&2
+if [ -e "${CHAIN_ADMIN_CALL}" ]; then
+    echo "FAIL a deploy script reached the chain outside its broadcast (vm.rpc). No check is counted."
+elif [ -s "${CHAIN_CHECKS}" ]; then
+    cat "${CHAIN_CHECKS}"
+else
+    echo 'No checks ran. In a bash script: check "name" "$actual" "$expected". In a Node script: test("name", async () => { ... }).'
+fi
+exit "${status}"

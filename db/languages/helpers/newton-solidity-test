@@ -1,0 +1,52 @@
+#!/bin/bash
+# Run step of judge0 language 3012. The test case arrives on stdin, as the Verilog testbench does. One line per test goes to stdout, console.log lines go to stderr.
+# forge starts threads for every CPU it may use, and the sandbox lets it use every CPU of the node. On two CPUs the count stays under the process limit.
+allowed=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
+taskset -cp "$(echo "${allowed}" | shuf -n 2 | paste -sd, -)" $$ > /dev/null 2>&1
+# isolate deletes symbolic links from the sandbox folder when a step ends, so the link the compile step made is gone.
+ln -sfn /usr/local/share/solidity-lib lib
+cat > test/Solution.t.sol
+# A test case that starts with "#!" is a script for a local chain, not a Foundry test file.
+if [ "$(head -c 2 test/Solution.t.sol)" = "#!" ]; then
+    exec /usr/local/bin/newton-solidity-chain
+fi
+if ! grep -q '[^[:space:]]' test/Solution.t.sol; then
+    echo "No tests to run. Write a test contract in the tests tab."
+    exit 0
+fi
+# -vvv adds call traces, which the cheatcode check below reads. --match-path leaves out test functions a student puts in Solution.sol.
+# The result stays in a variable because a file would hit the file size limit.
+result=$(forge test --json -vvv --match-path test/Solution.t.sol 2> /tmp/forge-test.err | grep '^{' | tail -1)
+if [ -z "${result}" ] || ! printf '%s' "${result}" | jq -e 'type == "object"' > /dev/null 2>&1; then
+    if grep -q "solc exited with signal: 9" /tmp/forge-test.err; then
+        echo "The compiler ran out of memory. A test file that imports forge-std/Test.sol needs about 200 MB to compile." >&2
+        echo "Import only what the tests use: TestBase from forge-std/Base.sol, StdAssertions from forge-std/StdAssertions.sol, StdUtils from forge-std/StdUtils.sol." >&2
+    elif grep -q "Compiler run failed" /tmp/forge-test.err; then
+        echo "The tests could not be compiled with your contract." >&2
+    else
+        echo "The test run stopped before it produced results." >&2
+    fi
+    cat /tmp/forge-test.err >&2
+    exit 1
+fi
+printf '%s' "${result}" | jq -r '
+    def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
+    [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
+      | { suite: $suite, name: .key, status: .value.status, reason: .value.reason,
+          test_contract: (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // "0x7fa9385be102ac3eac297483dd6233d62b3e1496"),
+          cheat_callers: [ (.value.traces // [])[] | .[1].arena[] | .trace | select(.address == cheat_address) | .caller ] }
+    ] as $tests
+    | if ($tests | length) == 0 then
+        "No tests found. A test is a function whose name starts with \"test\", inside a contract."
+      elif ($tests | any(.test_contract as $own | .cheat_callers | any(. != $own))) then
+        "FAIL a contract other than the test contract called a Foundry cheatcode (vm). Only the test contract may call cheatcodes."
+      else
+        ($tests | map(.suite) | unique | length) as $suites
+        | $tests | sort_by(.suite, .name)[]
+        | (if .status == "Success" then "PASS " elif .status == "Skipped" then "SKIP " else "FAIL " end)
+          + (if $suites > 1 then .suite + "." else "" end) + .name
+          + (if .status == "Failure" and .reason != null then ": " + (.reason | tostring | gsub("\\s+"; " ") | .[0:300]) else "" end)
+      end'
+printf '%s' "${result}" | jq -r '
+    to_entries[] | .value.test_results | to_entries[] | select((.value.decoded_logs | length) > 0)
+    | "[" + .key + "]", (.value.decoded_logs[] | "  " + .)' >&2

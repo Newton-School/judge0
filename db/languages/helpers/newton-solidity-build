@@ -1,0 +1,20 @@
+#!/bin/bash
+# Compile step of judge0 language 3012. Makes a Foundry project in the sandbox around the student's Solution.sol and compiles it.
+# forge starts threads for every CPU it may use, and the sandbox lets it use every CPU of the node. On two CPUs the count stays under the process limit.
+allowed=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
+taskset -cp "$(echo "${allowed}" | shuf -n 2 | paste -sd, -)" $$ > /dev/null 2>&1
+mkdir src test && ln -s /usr/local/share/solidity-lib lib && cp /usr/local/bin/newton-solidity-foundry.toml foundry.toml || exit 1
+# newton-api and newton-web send one newline before the student's code. Left in, it makes solc's line numbers one more than the editor's.
+sed '1{/^\r\{0,1\}$/d;}' Solution.sol > src/Solution.sol
+output=$(forge build --color never 2>&1)
+status=$?
+if [ ${status} -ne 0 ]; then
+    errors=$(echo "${output}" | sed -n '/^Error/,$p')
+    echo "${errors:-${output}}"
+    if echo "${output}" | grep -q "No compiler version installed"; then
+        version=$(solc --version | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+' | head -1)
+        echo "This platform compiles with Solidity ${version}. Use a version range, for example: pragma solidity ^0.8.20;"
+    fi
+    exit ${status}
+fi
+echo "${output}" | sed -n '/^Warning/,$p'

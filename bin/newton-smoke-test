@@ -850,6 +850,44 @@ s : NUM ::
 # Kotlin (78), Scala 3 (81) revived for re-introduced course tracks.
 # ────────────────────────────────────────────────────────────────────────
 
+# Solidity 3012 — stdin is the test case: a Foundry test file, or a script run
+# next to a local chain (anvil) when it starts with "#!".
+SRC_SOLIDITY='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+contract Counter {
+    uint256 public count;
+    function add(uint256 amount) external { count += amount; }
+}'
+
+STDIN_SOLIDITY_TEST='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {TestBase} from "forge-std/Base.sol";
+import {StdAssertions} from "forge-std/StdAssertions.sol";
+import {Counter} from "../src/Solution.sol";
+contract CounterTest is TestBase, StdAssertions {
+    Counter counter = new Counter();
+    function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }
+    function test_AddWrong() public { counter.add(2); assertEq(counter.count(), 3); }
+}'
+
+STDIN_SOLIDITY_CHAIN_BASH='#!/bin/bash
+counter=$(deploy Counter)
+cast send --private-key "${ALICE_KEY}" "${counter}" "add(uint256)" 5 > /dev/null
+check "count after add" "$(cast call "${counter}" "count()(uint256)")" 5'
+
+STDIN_SOLIDITY_CHAIN_NODE='#!/usr/bin/env node
+test("count after add", async () => {
+  const { abi, bytecode } = artifact("Counter");
+  const counter = await new ethers.ContractFactory(abi, bytecode, deployer).deploy();
+  await counter.waitForDeployment();
+  await (await counter.connect(alice).add(5)).wait();
+  assert.equal(await counter.count(), 5n);
+});'
+
+SRC_SOLIDITY_BAD='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+contract Counter { uint256 public count }'
+
 # ────────────────────────────────────────────────────────────────────────
 section "Shell / scripting"
 # ────────────────────────────────────────────────────────────────────────
@@ -991,6 +1029,17 @@ t_stdin "Lex only, no marker (3010)"     3010 "$SRC_CDLAB_LEX" 'x = 42;' \
 t_stdin "Lex + Yacc calculator (3010)"   3010 "$SRC_CDLAB_CALC" $'2+3*4\n' "value = 14"
 t "Multi-file C bundle (3010)"           3010 "$SRC_CDLAB_MULTI_C"
 t_ce "Grammar error -> Compilation Error (3010)" 3010 "$SRC_CDLAB_BAD_GRAMMAR" "bad.y:3."
+
+# ────────────────────────────────────────────────────────────────────────
+section "Solidity (3012)"
+# ────────────────────────────────────────────────────────────────────────
+# A failing test still ends Accepted here: the run step exits 0 and no
+# expected output is sent, so the FAIL line is what the case checks.
+t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
+    $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3'
+t_stdin "Chain script in bash (3012)"         3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_BASH" "PASS count after add"
+t_stdin "Chain script in Node, ethers (3012)" 3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_NODE" "PASS count after add"
+t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
 
 # Archived languages are intentionally not tested here — the smoke test
 # verifies the *currently active* surface. See db/languages/archived.rb

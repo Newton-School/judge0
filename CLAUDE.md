@@ -37,7 +37,7 @@ compilers image). Don't conflate them.
 │   ├── load-config                  # sources judge0.conf, sets RAILS env
 │   └── dev/{shell,bundle,clean,...} # dev helpers
 ├── bin/
-│   ├── newton-smoke-test            # end-to-end smoke, every active language id (51 checks on amd64)
+│   ├── newton-smoke-test            # end-to-end smoke, every active language id (55 checks on amd64)
 │   ├── newton-postman.json          # Postman mirror of newton-smoke-test (same sections + case names)
 │   ├── newton-bounds-test           # HELLO / TLE / OOM enforcement probes, sync + async
 │   ├── lint-active-rb               # active.rb + archived.rb lint (also runs at image build)
@@ -45,7 +45,7 @@ compilers image). Don't conflate them.
 ├── db/
 │   ├── languages/active.rb          # canonical language id → command map
 │   ├── languages/archived.rb        # historical/dropped languages
-│   ├── languages/helpers/           # sandbox-side helpers → /usr/local/bin (3001 newton-mars-run, 3010)
+│   ├── languages/helpers/           # sandbox-side helpers → /usr/local/bin (3001 newton-mars-run, 3010, 3012)
 │   ├── seeds.rb                     # loads active.rb + archived.rb into DB
 │   └── migrate/                     # rails migrations (don't add new ones lightly)
 ├── app/jobs/isolate_job.rb          # the sandbox runner — most complex Ruby in the repo
@@ -255,6 +255,52 @@ language ids exist and what they invoke. Editing it requires a
   as a Compilation Error (`Killed signal terminated program cc1plus`).
   Measured on arm64.
 
+- **Solidity id 3012.** `source_code` is the student's `Solution.sol`.
+  `stdin` is the test case, in one of two forms: a Foundry test file that
+  imports `../src/Solution.sol`, or, when it starts with `#!`, a script
+  run next to a local chain (`anvil` on `127.0.0.1:8545`), in bash with
+  `cast` or in Node with ethers. `compile_cmd`
+  (`newton-solidity-build`) makes a Foundry project in the sandbox and
+  runs `forge build`; `run_cmd` (`newton-solidity-test`) runs
+  `forge test`, or hands a script to `newton-solidity-chain`. stdout is
+  one `PASS <name>` or `FAIL <name>: <reason>` line per test or check.
+  Everything else goes to stderr: `console.log` lines, a bash script's
+  own lines, the chain's transaction log. The seven `newton-solidity-*`
+  files live in `db/languages/helpers/`; `NewtonDockerfile` runs
+  `newton-solidity-selftest`, which needs compilers Tier 16 (label
+  0.42+). Contract rules:
+  - A failing test still exits 0, so its status comes from comparing
+    stdout with `expected_output` (Wrong Answer). Exit 1 (Runtime Error)
+    means the test file did not compile with the contract, or the run
+    stopped before it produced results.
+  - isolate deletes symbolic links from the box when a step ends, so
+    `run_cmd` makes the `lib` link to `/usr/local/share/solidity-lib`
+    again. Don't replace the link with a copy: that writes 3.9 MB of
+    library sources into the box on every run.
+  - Both steps limit themselves to two CPUs with `taskset`. forge and
+    anvil start threads for every CPU they may use, and isolate lets them
+    use every CPU of the node, which would pass
+    `max_processes_and_or_threads`. On two CPUs a test file run holds 15
+    threads and a chain script 19 to 22 (arm64, 4 and 10 CPUs allowed).
+  - A test file compiles in the run step, under the submission's
+    `memory_limit`. One that imports `forge-std/Test.sol` needs about
+    200 MB and is killed at 128000 KB (stderr then names the smaller
+    imports); with `TestBase` from `forge-std/Base.sol` and
+    `StdAssertions` from `forge-std/StdAssertions.sol` a run stays under
+    60 MB. Measured on arm64.
+  - The build drops one leading empty line (newton-api sends one), so
+    solc's line numbers match the editor's.
+  - Only the test contract may call cheatcodes (`vm`): a call from the
+    student's contract turns the whole run into one FAIL line. In a
+    chain script `forge` is `newton-solidity-forge`, which does the same
+    for a `forge script` that reaches anvil's admin methods through
+    `vm.rpc`.
+  - A chain script gets `DEPLOYER`, `ALICE`, `BOB` and their `_KEY`
+    variables, `deploy`, `check` and `calc` in bash, and `test`,
+    `assert`, `artifact`, `ethers`, `provider`, `deployer`, `alice`,
+    `bob` in Node. ethers is loaded from Node's global folder because
+    isolate does not pass `NODE_PATH`.
+
 ## Build commands
 
 ```bash
@@ -306,9 +352,10 @@ JUDGE0_URL=http://localhost:2358 ./bin/newton-smoke-test
 ```
 
 Submits a hello-world or equivalent behavioral smoke for every active language
-id, including MIPS state capture and error paths, plus 3011's Wi-Fi and BLE
-cases and unsupported Soft-AP case. Expected: **51 PASS / 0 FAIL / 0 SKIP**
-on amd64; **49 PASS / 0 FAIL / 2 SKIP** on arm64 (NASM and FreeBASIC are
+id, including MIPS state capture and error paths, 3011's Wi-Fi and BLE
+cases and unsupported Soft-AP case, and 3012's test file, two chain scripts
+and contract error. Expected: **55 PASS / 0 FAIL / 0 SKIP**
+on amd64; **53 PASS / 0 FAIL / 2 SKIP** on arm64 (NASM and FreeBASIC are
 amd64-only upstream). Verilog waveforms, CircuitRun result artifacts, and
 MIPS state and text add asset checks; the Bash lane contributes three
 (hello-world, `man`, `whatis`).
@@ -317,8 +364,8 @@ Two companions move with the smoke test when a language is added:
 `bin/newton-postman.json` mirrors its cases as importable Postman requests
 (folders follow the smoke sections, same case names), and
 `bin/newton-bounds-test` probes HELLO / TLE (`cpu_time_limit=1`) / OOM
-(64 MB cap, 200 MB alloc) per language in sync and async mode — 70 probes
-per mode with 3011's radio probes (26 HELLO + 25 TLE + 18 OOM + 1 CircuitRun
+(64 MB cap, 200 MB alloc) per language in sync and async mode — 73 probes
+per mode with 3011's radio probes (27 HELLO + 26 TLE + 19 OOM + 1 CircuitRun
 3009 low-memory).
 
 **Plain-text API mode cannot return non-ASCII output.** judge0 stores
@@ -406,8 +453,8 @@ in `judge0.conf` explain each. Summary:
   bumped 0.29 → 0.33 (which carries `DOTNET_EnableWriteXorExecute=0`
   for the W^X / RLIMIT_FSIZE workaround), propagated into isolate via
   `-E DOTNET_EnableWriteXorExecute` in `IsolateJob`. Smoke target
-  was 28/0/0 at 0.76; it is 51/0/0 on amd64 with lanes 3001, 3010, and
-  3011 (see "End-to-end smoke test").
+  was 28/0/0 at 0.76; it is 55/0/0 on amd64 with lanes 3001, 3010, 3011,
+  and 3012 (see "End-to-end smoke test").
 - **The compiler base is pinned by commit SHA, not semver.** The compilers
   workflow pushes `judge0-newton-compiler:<git-sha>` and `:latest` only; the
   `0.35`/`0.36` tags on Docker Hub were hand-pushed months ago, and the

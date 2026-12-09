@@ -320,5 +320,14 @@
       { name: "network.json", identification: '\Aartifacts/network\.json\z', max_size: 1_048_576 },
       { name: "timing.json", identification: '\Aartifacts/timing\.json\z', max_size: 1_048_576 }
     ]
+  },
+  # stdin is the test case: a Foundry test file, or a script run next to a local chain (anvil) when it starts with "#!". stdout is one PASS or FAIL line per check.
+  {
+    id: 3012,
+    name: "Solidity (solc 0.8.39, Foundry 1.10.1)",
+    is_archived: false,
+    source_file: "Solution.sol",
+    compile_cmd: "/usr/local/bin/newton-solidity-build",
+    run_cmd: "/usr/local/bin/newton-solidity-test"
   }
 ]

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "f3a8c2e1-9d4b-4b6f-a7e2-5c1d8e9f0a01",
     "name": "Newton Judge0 — All Languages",
-    "description": "End-to-end smoke for every active language id in db/languages/active.rb.\nMirrors bin/newton-smoke-test as importable Postman requests.\n\nUsage:\n  1. Import this file in Postman.\n  2. Edit the collection variable `base_url` to point at your environment\n     (e.g. http://localhost:2358 for dev, https://judge0-public.newtonschool.co for the prod public stack).\n  3. Run individual requests, or use the Collection Runner to execute all.\n\nAll requests use `?wait=true` so the response is the final submission result\n(no polling loop). Each request has a Tests script that asserts:\n  - status.description === \"Accepted\"\n  - stdout contains the language-specific success text, usually \"Hello, Newton!\"\n  - asset metadata exists for asset-producing languages such as CircuitRun\n\nThe two negative cases, the 3010 grammar error and the 3011 sketch error,\nassert \"Compilation Error\" instead and use base64_encoded=true (see their\nrequest descriptions).\nThe 3011 Soft-AP case asserts \"Runtime Error (NZEC)\" and the simulator's\nmessage in stderr.\n\nOnly currently-active languages are tested here. See db/languages/archived.rb\nfor retired ids — submitting any of those returns a 422 'language is archived'.",
+    "description": "End-to-end smoke for every active language id in db/languages/active.rb.\nMirrors bin/newton-smoke-test as importable Postman requests.\n\nUsage:\n  1. Import this file in Postman.\n  2. Edit the collection variable `base_url` to point at your environment\n     (e.g. http://localhost:2358 for dev, https://judge0-public.newtonschool.co for the prod public stack).\n  3. Run individual requests, or use the Collection Runner to execute all.\n\nAll requests use `?wait=true` so the response is the final submission result\n(no polling loop). Each request has a Tests script that asserts:\n  - status.description === \"Accepted\"\n  - stdout contains the language-specific success text, usually \"Hello, Newton!\"\n  - asset metadata exists for asset-producing languages such as CircuitRun\n\nThe three negative cases, the 3010 grammar error, the 3011 sketch error and\nthe 3012 contract error, assert \"Compilation Error\" instead and use\nbase64_encoded=true (see their request descriptions).\nThe 3011 Soft-AP case asserts \"Runtime Error (NZEC)\" and the simulator's\nmessage in stderr.\n\nOnly currently-active languages are tested here. See db/languages/archived.rb\nfor retired ids — submitting any of those returns a 422 'language is archived'.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -730,6 +730,53 @@
             "description": "Sent with base64_encoded=true: source_code below is base64, and compile_output comes back base64 (wrapped every 60 characters; the test strips the line breaks before atob). bison and gcc run under LC_ALL=en_US.UTF-8 and quote with UTF-8 curly quotes, and judge0's plain-text mode cannot return any non-ASCII output: it answers HTTP 201 with only token + error (\"... cannot be converted to UTF-8\") and no status. Always send base64_encoded=true for any 3010 request that may fail to compile.\n\nDecoded source_code (bison rejects the stray \"::\" on line 3 of bad.y):\n\n/* ==== FILE: bad.y ==== */\n%token NUM\n%%\ns : NUM ::\n  ;\n%%",
             "url": {"raw": "{{base_url}}/submissions?base64_encoded=true&wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "base64_encoded", "value": "true"}, {"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
             "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3010,\n  \"source_code\": \"Ci8qID09PT0gRklMRTogYmFkLnkgPT09PSAqLwoldG9rZW4gTlVNCiUlCnMgOiBOVU0gOjoKICA7CiUl\"\n}"}
+          }
+        }
+      ]
+    },
+    {
+      "name": "Solidity (3012)",
+      "description": "Solidity lane 3012. source_code is the student's Solution.sol. stdin is the test case: a Foundry test file, or a script run next to a local chain (anvil) when it starts with \"#!\" (bash with cast, or Node with ethers). stdout is one PASS or FAIL line per check; a failing check still exits 0, so without expected_output the status is Accepted. Mirrors the 3012 cases in bin/newton-smoke-test.",
+      "item": [
+        {
+          "name": "Foundry test file (3012)",
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test(\"Accepted\", () => pm.expect(pm.response.json().status.description).to.eql(\"Accepted\"));", "pm.test(\"one PASS and one FAIL line\", () => pm.expect(pm.response.json().stdout).to.include(\"PASS test_Add()\\nFAIL test_AddWrong(): assertion failed: 2 != 3\"));"]}}],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{base_url}}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
+            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\ncontract Counter {\\n    uint256 public count;\\n    function add(uint256 amount) external { count += amount; }\\n}\",\n  \"stdin\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\nimport {TestBase} from \\\"forge-std/Base.sol\\\";\\nimport {StdAssertions} from \\\"forge-std/StdAssertions.sol\\\";\\nimport {Counter} from \\\"../src/Solution.sol\\\";\\ncontract CounterTest is TestBase, StdAssertions {\\n    Counter counter = new Counter();\\n    function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }\\n    function test_AddWrong() public { counter.add(2); assertEq(counter.count(), 3); }\\n}\"\n}"}
+          }
+        },
+        {
+          "name": "Chain script in bash (3012)",
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test(\"Accepted\", () => pm.expect(pm.response.json().status.description).to.eql(\"Accepted\"));", "pm.test(\"check passed\", () => pm.expect(pm.response.json().stdout).to.include(\"PASS count after add\"));"]}}],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{base_url}}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
+            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\ncontract Counter {\\n    uint256 public count;\\n    function add(uint256 amount) external { count += amount; }\\n}\",\n  \"stdin\": \"#!/bin/bash\\ncounter=$(deploy Counter)\\ncast send --private-key \\\"${ALICE_KEY}\\\" \\\"${counter}\\\" \\\"add(uint256)\\\" 5 > /dev/null\\ncheck \\\"count after add\\\" \\\"$(cast call \\\"${counter}\\\" \\\"count()(uint256)\\\")\\\" 5\"\n}"}
+          }
+        },
+        {
+          "name": "Chain script in Node, ethers (3012)",
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test(\"Accepted\", () => pm.expect(pm.response.json().status.description).to.eql(\"Accepted\"));", "pm.test(\"check passed\", () => pm.expect(pm.response.json().stdout).to.include(\"PASS count after add\"));"]}}],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "url": {"raw": "{{base_url}}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
+            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\ncontract Counter {\\n    uint256 public count;\\n    function add(uint256 amount) external { count += amount; }\\n}\",\n  \"stdin\": \"#!/usr/bin/env node\\ntest(\\\"count after add\\\", async () => {\\n  const { abi, bytecode } = artifact(\\\"Counter\\\");\\n  const counter = await new ethers.ContractFactory(abi, bytecode, deployer).deploy();\\n  await counter.waitForDeployment();\\n  await (await counter.connect(alice).add(5)).wait();\\n  assert.equal(await counter.count(), 5n);\\n});\"\n}"}
+          }
+        },
+        {
+          "name": "Contract error -> Compilation Error (3012)",
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["const body = pm.response.json();", "pm.test(\"Compilation Error\", () => pm.expect(body.status.description).to.eql(\"Compilation Error\"));", "pm.test(\"compile_output names Solution.sol:3\", () => pm.expect(atob((body.compile_output || \"\").replace(/\\s/g, \"\"))).to.include(\"Solution.sol:3:\"));"]}}],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "description": "Sent with base64_encoded=true, as t_ce in bin/newton-smoke-test does: source_code below is base64, and compile_output comes back base64 (wrapped every 60 characters; the test strips the line breaks before atob).\n\nDecoded source_code (line 3 has no semicolon after count):\n\n// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\ncontract Counter { uint256 public count }",
+            "url": {"raw": "{{base_url}}/submissions?base64_encoded=true&wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "base64_encoded", "value": "true"}, {"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
+            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"Ly8gU1BEWC1MaWNlbnNlLUlkZW50aWZpZXI6IE1JVApwcmFnbWEgc29saWRpdHkgXjAuOC4yMDsKY29udHJhY3QgQ291bnRlciB7IHVpbnQyNTYgcHVibGljIGNvdW50IH0=\"\n}"}
           }
         }
       ]
