@@ -40,11 +40,11 @@
 #                         (a 3010 CE here reads as status '?' in sync mode and as a
 #                         poll timeout in async); bin/newton-smoke-test checks it with
 #                         base64_encoded=true.
-#   - 3012 Solidity — HELLO, TLE and OOM are Foundry test files in stdin. TLE is a fuzz
-#                     test set to 100000000 runs. OOM imports forge-std/Test.sol, which
-#                     the compiler needs about 200 MB for. A contract cannot be the
-#                     probe: the EVM gas limit ends a looping call as a failed test,
-#                     which is status Accepted with a FAIL line.
+#   - 3012 Solidity — HELLO, TLE and the low-memory floor are Foundry test files in stdin.
+#                     TLE is a fuzz test set to 100000000 runs. The floor imports
+#                     forge-std/Test.sol, which needs about 175 MB to compile. A contract
+#                     cannot be the probe: the EVM gas limit ends a looping call as a
+#                     failed test, which is status Accepted with a FAIL line.
 #   - 43 Plain Text — HELLO only (cat-based; can't busy-loop or alloc).
 #   - 45 NASM   — HELLO + TLE  (raw-asm OOM via brk/mmap is impractical here)
 #   - 46 Bash   — HELLO + TLE  (bash mass-alloc is awkward)
@@ -776,10 +776,12 @@ for mode in sync async; do
   run "Node OOM"         "$mode" 'Runtime Error|Memory Limit|Killed' 1999 "$NODE_OOM"    "$OOM_OPTS"
   run "Python ML OOM"    "$mode" 'Runtime Error|Memory Limit|Killed' 2000 "$PY_OOM"      "$OOM_OPTS"
   run "C+Lex/Yacc OOM"   "$mode" 'Runtime Error|Memory Limit|Killed' 3010 "$CDLAB_OOM"   "$OOM_OPTS"
-  run "Solidity OOM"     "$mode" 'Runtime Error|Memory Limit|Killed' 3012 "$SOLIDITY_HELLO" "$OOM_OPTS" "$SOLIDITY_OOM_STDIN"
 
   echo "── CircuitRun low-memory floor: memory_limit=65536 (64 MB), valid blink ──"
   run "CircuitRun low memory" "$mode" 'Runtime Error|Memory Limit|Killed' 3009 "$CIRCUITRUN_ARDUINO_HELLO" "$CIRCUITRUN_LOW_MEMORY_OPTS" "$CIRCUITRUN_ARDUINO_STDIN"
+
+  echo "── Solidity low-memory floor: memory_limit=65536 (64 MB), forge-std/Test.sol ──"
+  run "Solidity low memory" "$mode" 'Runtime Error|Memory Limit|Killed' 3012 "$SOLIDITY_HELLO" "$OOM_OPTS" "$SOLIDITY_OOM_STDIN"
 
   echo
 done

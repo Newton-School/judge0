@@ -840,16 +840,6 @@ s : NUM ::
   ;
 %%'
 
-# ────────────────────────────────────────────────────────────────────────
-# 0.59 trim: 25 active languages moved to archived.rb (compiler toolchains
-# dropped from newtonschool/judge0-newton-compiler:0.27). The "Archived"
-# section below documents what's gone; submitting any of those returns a
-# 422 "language is archived" from the API.
-#
-# 0.64 (compilers 0.28): GCC 14 ids 3003/3004 archived; Plain Text (43),
-# Kotlin (78), Scala 3 (81) revived for re-introduced course tracks.
-# ────────────────────────────────────────────────────────────────────────
-
 # Solidity 3012 — stdin is the test case: a Foundry test file.
 SRC_SOLIDITY='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
@@ -872,6 +862,34 @@ contract CounterTest is TestBase, StdAssertions {
 SRC_SOLIDITY_BAD='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 contract Counter { uint256 public count }'
+
+SRC_SOLIDITY_OZ='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
+contract Items is ERC1155 {
+    constructor() ERC1155("") {}
+    function mint(address to, uint256 id, uint256 amount) external { _mint(to, id, amount, ""); }
+}'
+
+STDIN_SOLIDITY_OZ='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {Test} from "forge-std/Test.sol";
+import {Items} from "../src/Solution.sol";
+contract ItemsTest is Test {
+    Items items;
+    function setUp() public { items = new Items(); }
+    function test_Mint() public { items.mint(address(0xA11CE), 1, 5); assertEq(items.balanceOf(address(0xA11CE), 1), 5); }
+}'
+
+# ────────────────────────────────────────────────────────────────────────
+# 0.59 trim: 25 active languages moved to archived.rb (compiler toolchains
+# dropped from newtonschool/judge0-newton-compiler:0.27). The "Archived"
+# section below documents what's gone; submitting any of those returns a
+# 422 "language is archived" from the API.
+#
+# 0.64 (compilers 0.28): GCC 14 ids 3003/3004 archived; Plain Text (43),
+# Kotlin (78), Scala 3 (81) revived for re-introduced course tracks.
+# ────────────────────────────────────────────────────────────────────────
 
 # ────────────────────────────────────────────────────────────────────────
 section "Shell / scripting"
@@ -1018,13 +1036,15 @@ t_ce "Grammar error -> Compilation Error (3010)" 3010 "$SRC_CDLAB_BAD_GRAMMAR" "
 # ────────────────────────────────────────────────────────────────────────
 section "Solidity (3012)"
 # ────────────────────────────────────────────────────────────────────────
-# A failing test still ends Accepted here: the run step exits 0 and no
-# expected output is sent, so the FAIL line is what the case checks.
-# newton-api sends these limits with a Solidity run. The server's own defaults are looser, so a thread, file size or time problem would pass without them.
+# A failing test still exits 0: with no expected output sent, the case checks the FAIL line.
+# newton-api's limits for a Solidity run; the server's looser defaults would hide a thread, memory or time problem.
 LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"memory_limit":256000,"stack_limit":64000,"max_processes_and_or_threads":60,"enable_per_process_and_thread_time_limit":false,"enable_per_process_and_thread_memory_limit":false,"max_file_size":1024}'
 t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
     $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3' "$LIMITS_SOLIDITY"
 t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
+# forge-std/Test.sol with an OpenZeppelin token needs about 185 MB, which fits only while forge runs one compiler at a time.
+t_stdin "OpenZeppelin with forge-std/Test.sol (3012)" 3012 "$SRC_SOLIDITY_OZ" "$STDIN_SOLIDITY_OZ" \
+    "PASS test_Mint()" "$LIMITS_SOLIDITY"
 
 # Archived languages are intentionally not tested here — the smoke test
 # verifies the *currently active* surface. See db/languages/archived.rb
