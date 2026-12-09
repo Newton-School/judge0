@@ -1,10 +1,10 @@
 # Compiler base is pinned to the commit SHA the compilers CI actually pushes;
 # the 0.x numbers in that repo are a doc convention, not published tags.
-# PLACEHOLDER SHA, no image has this tag. It stands for the commit that
-# Newton-School/compilers#28 (label 0.42) gets on master: Tier 16 Solidity
+# b972f62 = Newton-School/compilers#28 (label 0.42): Tier 16 Solidity
 # (Foundry, solc) for lane 3012, on top of #27's ESP32-S3 Wi-Fi and BLE for
-# lane 3011 and #23's Tier 15 flex/bison for lane 3010.
-FROM newtonschool/judge0-newton-compiler:0000000000000000000000000000000000000000 AS production
+# lane 3011 and #23's Tier 15 flex/bison for lane 3010. Pushed by the
+# compilers workflow as :<sha> and :latest (digest sha256:d1aaf31f…).
+FROM newtonschool/judge0-newton-compiler:b972f620bca0114b0f4875f5288b6b56d1a0dbad AS production
 
 
 ENV JUDGE0_HOMEPAGE "https://judge0-public.newtonschool.co/"
@@ -121,7 +121,7 @@ RUN RAILS_ENV=production bundle
 # layer REQUIRES compilers Tier 15 (flex, bison, libfl-dev, libbison-dev,
 # m4; image label 0.39+) and fails the build on an older compiler base BY
 # DESIGN: an image whose 3010 lane cannot compile is never produced. Keep
-# the FROM line on a Tier 15 compilers SHA.
+# the FROM line on a Tier 16 compilers SHA.
 # newton-solidity-selftest (language 3012) needs compilers Tier 16 (Foundry, solc, jq, ethers; image label 0.42+), so an older compiler base fails here too.
 # The whole directory is copied, so any helper active.rb names (the lint
 # below checks it is in db/languages/helpers/) is in the image too.

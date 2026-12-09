@@ -14,7 +14,7 @@ plus the `isolate` sandbox.
 | Postgres | 13 (dev) | Production uses managed Postgres |
 | Redis | 6.0 + 6.2.6 sidecar | sidecar = secondary cache (separate db) |
 | Resque + Resque-scheduler | 2.0 / 4.4 | submission queue |
-| Compiler base | `newtonschool/judge0-newton-compiler:86b41a5fd547…` (label 0.41) | what we layer on; compilers CI tags by commit SHA, not semver |
+| Compiler base | `newtonschool/judge0-newton-compiler:b972f620bca0…` (label 0.42) | what we layer on; compilers CI tags by commit SHA, not semver |
 | Sandbox | `isolate` v2.0 in **cgroup v2 mode** (`docker-entrypoint.sh` sets up the hierarchy at startup) | from compilers image |
 
 The Rails app's Ruby (`/usr/local/ruby-2.7.8`, installed in
@@ -327,9 +327,10 @@ docker buildx build --platform linux/amd64 \
 
 A full build takes ~15-20 min (most of it is OpenSSL 1.1 + Ruby 2.7.8
 from source; the rest is bundle install).
-The pinned 0.41 compiler base currently has only an amd64 image. For MIPS-only
+The pinned 0.42 compiler base currently has only an amd64 image. For MIPS-only
 local validation on arm64, an arm64 Tier 15 base can be substituted in a
-temporary Dockerfile; the available 0.39 base lacks 3011's ESP32-S3 support.
+temporary Dockerfile that also leaves out `newton-solidity-selftest` (it
+needs Tier 16); the available 0.39 base lacks 3011's ESP32-S3 support.
 
 ## Dev workflow
 
@@ -473,10 +474,12 @@ in `judge0.conf` explain each. Summary:
   `0.x` numbering lives solely in that repo's
   `org.opencontainers.image.version` label — a semver tag for a new build
   will not exist. `NewtonDockerfile` pins
-  `86b41a5fd5479e8fa00641bb3c612aa4209704c4` (Newton-School/compilers#27,
-  label 0.41: CircuitRun ESP32-S3 Wi-Fi and BLE for lane 3011), pushed by
+  `b972f620bca0114b0f4875f5288b6b56d1a0dbad` (Newton-School/compilers#28,
+  label 0.42: Tier 16 Solidity, Foundry and solc for lane 3012), pushed by
   the compilers workflow as `:<sha>` and `:latest` (digest
-  `sha256:ed01ff27…`). It sits on #26 (label 0.40: CircuitRun ESP32-S3 for
+  `sha256:d1aaf31f…`). It sits on #27 (label 0.41: CircuitRun ESP32-S3
+  Wi-Fi and BLE for lane 3011, `86b41a5fd547…`, digest `sha256:ed01ff27…`),
+  on #26 (label 0.40: CircuitRun ESP32-S3 for
   lane 3011, `c51f91f531a5…`, digest `sha256:526537d7…`), on #23 (label
   0.39: Tier 15 flex/bison/libfl/liby for lane 3010, built by
   hand on the build box as `:f8f215eac832…` and `:0.39`, digest
