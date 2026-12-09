@@ -57,5 +57,9 @@
         {
             "id": 14,
             "description": "Exec Format Error"
+        },
+        {
+            "id": 15,
+            "description": "Memory Limit Exceeded"
         }
     ]

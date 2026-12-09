@@ -9,7 +9,8 @@
 # For each language we submit (where applicable):
 #   - hello world (default limits)         → expect Accepted
 #   - busy loop (cpu_time_limit=1)         → expect Time Limit Exceeded
-#   - 200 MB alloc (memory_limit=65536 KB) → expect Runtime Error (cgroup-v2 OOM kill)
+#   - 200 MB alloc (memory_limit=65536 KB) → expect Memory Limit Exceeded (cgroup-v2 OOM kill),
+#                                             or Runtime Error when the runtime fails the allocation itself
 #   - 3009 CircuitRun under 64 MB          → expect runtime/memory failure; this is a
 #                                             low-memory floor probe, not emulated MCU OOM
 #

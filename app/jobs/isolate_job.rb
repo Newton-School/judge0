@@ -279,11 +279,7 @@ class IsolateJob < ApplicationJob
     submission.exit_code = metadata[:exitcode].try(:to_i) || 0
     submission.exit_signal = metadata[:exitsig].try(:to_i)
     submission.message = metadata[:message]
-    submission.status = determine_status(metadata[:status], submission.exit_signal)
-    # cg-oom-killed is set when any process in the box was killed, so a run that still finished correctly keeps its message.
-    if metadata[:"cg-oom-killed"] && ["RE", "SG"].include?(metadata[:status])
-      submission.message = "Memory limit exceeded (#{submission.memory_limit} KB)"
-    end
+    submission.status = determine_status(metadata[:status], submission.exit_signal, metadata[:"cg-oom-killed"])
 
     # After adding support for compiler_options and command_line_arguments
     # status "Exec Format Error" will no longer occur because compile and run
@@ -426,9 +422,12 @@ class IsolateJob < ApplicationJob
     return metadata
   end
 
-  def determine_status(status, exit_signal)
+  def determine_status(status, exit_signal, cg_oom_killed)
     if status == "TO"
       return Status.tle
+    elsif cg_oom_killed && ["RE", "SG"].include?(status)
+      # cg-oom-killed is also set when only a child process was killed, so a run that still finished is judged on its output.
+      return Status.mle
     elsif status == "SG"
       return Status.find_runtime_error_by_status_code(exit_signal)
     elsif status == "RE"
