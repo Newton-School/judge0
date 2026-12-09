@@ -271,8 +271,9 @@ language ids exist and what they invoke. Editing it requires a
   0.42+). Contract rules:
   - A failing test still exits 0, so its status comes from comparing
     stdout with `expected_output` (Wrong Answer). Exit 1 (Runtime Error)
-    means the test file did not compile with the contract, or the run
-    stopped before it produced results.
+    means the test file did not compile with the contract, the run
+    stopped before it produced results, or the results could not be read
+    (the memory limit stopped the step that prints them).
   - isolate deletes symbolic links from the box when a step ends, so
     `run_cmd` makes the `lib` link to `/usr/local/share/solidity-lib`
     again. Don't replace the link with a copy: that writes 3.9 MB of
@@ -281,7 +282,7 @@ language ids exist and what they invoke. Editing it requires a
     anvil start threads for every CPU they may use, and isolate lets them
     use every CPU of the node, which would pass
     `max_processes_and_or_threads`. On two CPUs a test file run holds 15
-    threads and a chain script 19 to 22 (arm64, 4 and 10 CPUs allowed).
+    threads and a chain script 14 to 23, depending on the script (arm64).
   - A test file compiles in the run step, under the submission's
     `memory_limit`. One that imports `forge-std/Test.sol` needs about
     200 MB and is killed at 128000 KB (stderr then names the smaller
@@ -301,13 +302,28 @@ language ids exist and what they invoke. Editing it requires a
     cheatcode check as the test contract, and can end the test as a pass
     before its assertions run. For a library, deploy a small contract
     that wraps it and call that.
+  - Keep the test contract's own helper functions `internal`. The
+    student's contract can call any public function of the test contract
+    through `msg.sender`, and a cheatcode run there counts as the test
+    contract's.
+  - Fuzz tests use a fixed seed (`seed` in `newton-solidity-foundry.toml`),
+    and Foundry skips a fuzz input whose call returns its assume marker,
+    which the student's contract can revert with. Put the edge values a
+    grade depends on in unit tests.
   - A chain script gets `DEPLOYER`, `ALICE`, `BOB` and their `_KEY`
     variables, `deploy`, `check` and `calc` in bash, and `test`,
     `assert`, `artifact`, `ethers`, `provider`, `deployer`, `alice`,
     `bob` in Node. ethers is loaded from Node's global folder because
     isolate does not pass `NODE_PATH`.
-  - `check` compares the whole values; a result line shows the first 200
-    characters of each.
+  - `check` compares the whole values. An empty actual value is a FAIL
+    (`got nothing`), because a call that reverts prints nothing; to check
+    that a call reverts, compare
+    `$(cast call ... > /dev/null 2>&1 && echo ok || echo reverted)` with
+    `reverted`. cast's note after a number (`100000 [1e5]`) is dropped on
+    both sides. A result line shows the first 200 characters of each
+    value, with `...` when it is longer.
+  - When anvil exits or does not answer within about 4 s, the run ends
+    with exit 1 and "The local chain did not start." on stderr.
   - A chain script must not leave a process running. The run waits for
     every process that holds the script's output, so `sleep 300 &` ends
     at the wall time limit with no result lines. `wait` for a background

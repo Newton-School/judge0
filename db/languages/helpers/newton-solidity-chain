@@ -4,21 +4,23 @@ export CHAIN_LOG=/tmp/chain.log CHAIN_CONFIG=/tmp/chain.json CHAIN_CHECKS=/tmp/c
 
 chain_text() { printf '%s' "$1" | tr -s '[:space:]' ' '; }
 
-# check "name" "$actual" "$expected" compares the whole values and writes one result line with the first 200 characters of each. cast prints a number as "100 [1e2]": the part in brackets is dropped. Hex values match in any letter case.
+chain_cut() { if [ "${#1}" -gt 200 ]; then printf '%s...' "${1:0:200}"; else printf '%s' "$1"; fi; }
+
+# check "name" "$actual" "$expected" compares the whole values and writes one result line. An empty actual value fails: a call that reverts prints nothing. cast's note after a number ("100000 [1e5]") is dropped on both sides, and a value that is one hex string matches in any letter case.
 check() {
     local name actual expected
     name=$(chain_text "$1")
-    actual=$(chain_text "$2" | sed -E 's/ \[[0-9.e+-]+\]$//')
-    expected=$(chain_text "$3")
+    actual=$(chain_text "$2" | sed -E 's/([0-9]) \[-?[0-9]+(\.[0-9]+)?e[0-9]+\]/\1/g')
+    expected=$(chain_text "$3" | sed -E 's/([0-9]) \[-?[0-9]+(\.[0-9]+)?e[0-9]+\]/\1/g')
     if [[ "${actual}" =~ ^0x[0-9a-fA-F]+$ && "${expected}" =~ ^0x[0-9a-fA-F]+$ ]]; then
         actual=${actual,,}
         expected=${expected,,}
     fi
-    if [ "${actual}" = "${expected}" ]; then
-        echo "PASS ${name:0:200}"
+    if [ -n "${actual// }" ] && [ "${actual}" = "${expected}" ]; then
+        echo "PASS $(chain_cut "${name}")"
     else
-        actual=${actual:0:200}
-        echo "FAIL ${name:0:200}: got ${actual:-nothing}, expected ${expected:0:200}"
+        [ -n "${actual// }" ] || actual=nothing
+        echo "FAIL $(chain_cut "${name}"): got $(chain_cut "${actual}"), expected $(chain_cut "${expected}")"
     fi >> "${CHAIN_CHECKS}"
     return 0
 }
@@ -43,7 +45,7 @@ calc() {
     node -e 'try { console.log(String(eval(process.argv[1]))) } catch (error) { console.error("calc: cannot work out: " + process.argv[2]); process.exitCode = 1 }' \
         "$(printf '%s' "$*" | sed -E 's/(0[xX][0-9a-fA-F]+|[0-9]+)/\1n/g')" "$*"
 }
-export -f chain_text check deploy calc
+export -f chain_text chain_cut check deploy calc
 
 # A test case saved from a web form has CRLF line ends, which would break its first line.
 tr -d '\r' < test/Solution.t.sol > chain-script && rm test/Solution.t.sol
@@ -59,8 +61,10 @@ esac
 : > "${CHAIN_CHECKS}"
 anvil --host 127.0.0.1 --port 8545 --config-out "${CHAIN_CONFIG}" > "${CHAIN_LOG}" 2>&1 &
 chain=$!
-for _ in $(seq 1 250); do
+# 150 tries take about 4 s, so the message below still fits in a 6 s wall time limit. A chain that has exited ends the wait at once.
+for _ in $(seq 1 150); do
     (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null && [ -s "${CHAIN_CONFIG}" ] && break
+    kill -0 "${chain}" 2> /dev/null || break
     sleep 0.02
 done
 if ! (exec 9<> /dev/tcp/127.0.0.1/8545) 2> /dev/null; then

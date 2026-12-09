@@ -29,7 +29,7 @@ if [ -z "${result}" ] || ! printf '%s' "${result}" | jq -e 'type == "object"' > 
     cat /tmp/forge-test.err >&2
     exit 1
 fi
-# The reason is cut before gsub: jq 1.6 runs out of memory on a long run of spaces.
+# The reason is cut before gsub: jq 1.6 runs out of memory on a reason with many separate runs of spaces.
 printf '%s' "${result}" | jq -r '
     def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
     [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
@@ -50,7 +50,7 @@ printf '%s' "${result}" | jq -r '
       end'
 # When the memory limit stops printf, jq reads nothing and ends 0: without this check the run ends 0 with empty output.
 if [[ "${PIPESTATUS[*]}" != "0 0" ]]; then
-    echo "The results of the test run could not be read. The run may have passed its memory limit: a test file with fewer tests needs less memory." >&2
+    echo "The results of the test run could not be read. The run may have passed its memory limit: fewer tests, or fewer calls in each test, need less memory." >&2
     exit 1
 fi
 printf '%s' "${result}" | jq -r '
