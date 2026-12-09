@@ -321,7 +321,7 @@
       { name: "timing.json", identification: '\Aartifacts/timing\.json\z', max_size: 1_048_576 }
     ]
   },
-  # stdin is the test case: a Foundry test file that imports ../src/Solution.sol. stdout is one PASS or FAIL line per test.
+  # stdin is the test case: a Foundry test file that imports ../src/Solution.sol. stdout has one PASS, FAIL or SKIP line per test and per invariant.
   {
     id: 3012,
     name: "Solidity (solc 0.8.39, Foundry 1.10.1)",

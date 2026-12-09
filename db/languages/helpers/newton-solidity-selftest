@@ -4,7 +4,7 @@
 WANT_SOLC=0.8.39 WANT_FOUNDRY=1.10.1
 
 fatal() {
-    echo "newton-solidity-selftest: $1. Language 3012 needs forge, solc, jq and the contract libraries from compilers Tier 16 (image label 0.42 or later); check the FROM line in NewtonDockerfile." >&2
+    echo "newton-solidity-selftest: $1. Language 3012 needs forge, solc, jq and the contract libraries from compilers Tier 16; check the FROM line in NewtonDockerfile." >&2
     exit 1
 }
 for tool in forge solc jq taskset; do
@@ -15,12 +15,14 @@ solc --version | grep -q -F "Version: ${WANT_SOLC}+" || fatal "solc is not ${WAN
 forge --version | grep -q -F "Version: ${WANT_FOUNDRY}" || fatal "forge is not ${WANT_FOUNDRY}"
 
 failed=0
-# expect NAME SOURCE TEST_CASE PATTERN: compiles and runs one submission in a new folder, as judge0 does with its compile and run scripts. What the submission printed must match PATTERN.
+# expect NAME SOURCE TEST_CASE PATTERN: compiles and runs one submission in a new folder, as judge0 does with its compile and run scripts. What the submission printed must match PATTERN, in which * stands for any text.
+# ulimit -f is the max_file_size newton-api sends: forge writes a 750 KB file for forge-std on every run.
 expect() {
     local box got
     box=$(mktemp -d)
     printf '%s' "$2" > "${box}/Solution.sol"
-    got=$(cd "${box}" && /usr/local/bin/newton-solidity-build 2>&1 && printf '%s' "$3" | /usr/local/bin/newton-solidity-test 2> stderr.txt)
+    got=$(cd "${box}" && ulimit -f 1024 && /usr/local/bin/newton-solidity-build 2>&1 && printf '%s' "$3" | /usr/local/bin/newton-solidity-test 2> stderr.txt)
+    # shellcheck disable=SC2053
     if [[ "${got}" == $4 ]]; then
         echo "ok   $1"
     else
@@ -57,6 +59,28 @@ contract CounterTest is TestBase, StdAssertions {
 }
 SOLIDITY
 )" $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3'
+
+# A helper contract that deploys the contract with new must pass the cheatcode check, and each invariant gets its own line.
+expect "helper contract and invariants" "${counter}" "$(cat <<'SOLIDITY'
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {TestBase} from "forge-std/Base.sol";
+import {StdAssertions} from "forge-std/StdAssertions.sol";
+import {StdInvariant} from "forge-std/StdInvariant.sol";
+import {Counter} from "../src/Solution.sol";
+contract Deployer { function deploy() external returns (Counter) { return new Counter(); } }
+contract CounterTest is TestBase, StdAssertions {
+    Deployer deployer = new Deployer();
+    function test_DeployedByHelper() public { Counter counter = deployer.deploy(); counter.add(2); assertEq(counter.count(), 2); }
+}
+contract CounterInvariants is TestBase, StdAssertions, StdInvariant {
+    Counter counter;
+    function setUp() public { counter = new Counter(); targetContract(address(counter)); }
+    function invariant_CountIsReadable() public view { assertGe(counter.count(), 0); }
+    function invariant_CountStaysSmall() public view { assertLt(counter.count(), 1000, "count stays small"); }
+}
+SOLIDITY
+)" $'PASS CounterInvariants.invariant_CountIsReadable()\nFAIL CounterInvariants.invariant_CountStaysSmall(): count stays small: * >= 1000\nPASS CounterTest.test_DeployedByHelper()'
 
 # The source starts with the newline newton-api and newton-web add: the error must name line 3, as the editor shows it.
 expect "compile error names the editor's line" $'\n// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\ncontract Counter { uint256 public count }\n' "" '*Solution.sol:3:*'

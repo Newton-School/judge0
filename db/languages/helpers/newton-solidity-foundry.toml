@@ -7,10 +7,15 @@ libs = ["lib"]
 cache_path = "cache"
 solc = "/usr/local/bin/solc"
 auto_detect_solc = false
+# Stops solc downloads and signature lookups only. newton-solidity-test passes --no-network for the cheatcodes that open connections.
 offline = true
-# No file reads from contracts: the default lets a submission read the compiled test artifacts in out/.
+# Turns off file cheatcodes such as vm.readFile, which by default can read out/. vm.getCode is not one, and a forge-config comment in the test file can turn them back on.
 fs_permissions = []
-# Foundry's default is 1073741824. With it, a loop that writes storage fills the sandbox's memory before its gas runs out.
+# Foundry's default turns `new` of a src contract in the test file into a vm call, which newton-solidity-test's cheatcode check blames on the contract making it.
+dynamic_test_linking = false
+# Warnings about the bundled libraries' own files are not the student's to fix.
+ignored_warnings_from = ["lib"]
+# Foundry's default is 1073741824. With it, one test whose contract loops forever writing storage ran out of the 256000 KB newton-api sends; with this limit it ends as a FAIL line.
 gas_limit = 100000000
 remappings = [
     "forge-std/=lib/forge-std/src/",
@@ -21,10 +26,10 @@ remappings = [
 lint_on_build = false
 
 [fuzz]
-# Fixed seed: the same submission always gets the same verdict.
+# Fuzz inputs depend on the seed and on how many CPUs forge uses, which the helpers fix at one: the same submission always gets the same verdict.
 seed = "0x1"
 
 [invariant]
-# Foundry's default of 256 runs of depth 500 takes more than 2 s of CPU even for a one-function contract (arm64). A test can raise both with an inline forge-config comment.
+# Foundry's default of 256 runs of depth 500 takes 1.4 s of CPU (arm64) for a one-function contract, most of the 2 s newton-api allows. A test can raise both with an inline forge-config comment.
 runs = 16
 depth = 50

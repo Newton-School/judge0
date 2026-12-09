@@ -1,56 +1,94 @@
 #!/bin/bash
 # Run step of judge0 language 3012. The test case arrives on stdin, as the Verilog testbench does. One line per test goes to stdout, console.log lines go to stderr.
-# forge starts threads for every CPU it may use, and the sandbox lets it use every CPU of the node. On two CPUs the count stays under the process limit.
-allowed=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
-taskset -cp "$(echo "${allowed}" | shuf -n 2 | paste -sd, -)" $$ > /dev/null 2>&1
+# forge starts one solc and one thread per CPU it may use, and isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits.
+cpus=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
+taskset -cp "$(echo "${cpus}" | shuf -n 1)" $$ > /dev/null || exit 1
 # isolate deletes symbolic links from the sandbox folder when a step ends, so the link the compile step made is gone.
 ln -sfn /usr/local/share/solidity-lib lib
-cat > test/Solution.t.sol
+# solc rejects the byte order mark some editors put at the start of a file.
+sed '1s/^\xEF\xBB\xBF//' > test/Solution.t.sol
 if ! grep -q '[^[:space:]]' test/Solution.t.sol; then
     echo "No tests to run. Write a test contract in the tests tab."
     exit 0
 fi
+
+# Cuts lines past 500, and characters past 400 in one line, so stderr stays under max_file_size. forge's crash report has colour codes even with NO_COLOR.
+cut_lines() {
+    jq -R -r '.[0:2000] | gsub("\u001b\\[[0-9;]*m"; "") | if length > 400 then .[0:400] + "..." else . end' | sed -n '1,500p; 501s/.*/... (more lines are cut)/p'
+}
+
 # -vvv adds call traces, which the cheatcode check below reads. --match-path leaves out test functions a student puts in Solution.sol.
-# The result stays in a variable because a file would hit the file size limit.
-result=$(forge test --json -vvv --match-path test/Solution.t.sol 2> /tmp/forge-test.err | grep '^{' | tail -1)
-if [ -z "${result}" ] || ! printf '%s' "${result}" | jq -e 'type == "object"' > /dev/null 2>&1; then
-    if grep -q "solc exited with signal: 9" /tmp/forge-test.err; then
-        echo "The compiler ran out of memory. A test file that imports forge-std/Test.sol needs about 200 MB to compile." >&2
-        echo "Import only what the tests use: TestBase from forge-std/Base.sol, StdAssertions from forge-std/StdAssertions.sol, StdUtils from forge-std/StdUtils.sol." >&2
+# The result stays in a variable because a file could go over the file size limit.
+result=$(NO_COLOR=1 forge test --json -vvv --no-network --match-path test/Solution.t.sol 2> /tmp/forge-test.err)
+status=$?
+if [ ${status} -gt 1 ] || [ -z "${result}" ]; then
+    # Exit 137 when the memory limit stopped the run: newton-api reports that exit status as Memory Limit Exceeded.
+    if [ ${status} -eq 137 ] || grep -q "solc exited with signal: 9" /tmp/forge-test.err; then
+        echo "The test run ran out of memory (memory_limit)." >&2
+        if [ ${status} -eq 137 ]; then
+            echo "Fewer tests in one test file, or fewer calls in each test, need less memory. A loop in the contract that never ends also fills it." >&2
+        elif grep -q 'forge-std/Test\.sol' test/Solution.t.sol; then
+            echo "forge-std/Test.sol brings in all of forge-std. Import only what the tests use: TestBase from forge-std/Base.sol, StdAssertions from forge-std/StdAssertions.sol, StdUtils from forge-std/StdUtils.sol." >&2
+        else
+            echo "The compiler needs less memory for a shorter test file or fewer imports." >&2
+        fi
+        exit 137
+    elif [ ${status} -eq 153 ]; then
+        echo "A file forge writes for the compiled tests is larger than the file size limit (max_file_size) allows. Fewer tests in one test file, or fewer assertions in each test, make it smaller." >&2
+    elif grep -q "Resource temporarily unavailable" /tmp/forge-test.err; then
+        echo "forge could not start a thread or a process: the process limit (max_processes_and_or_threads) is too low for it." >&2
     elif grep -q "Compiler run failed" /tmp/forge-test.err; then
         echo "The tests could not be compiled with your contract." >&2
+        cut_lines < /tmp/forge-test.err >&2
     else
-        echo "The test run stopped before it produced results." >&2
+        echo "The test run stopped before it produced results (forge exit status ${status})." >&2
+        cut_lines < /tmp/forge-test.err >&2
     fi
-    cat /tmp/forge-test.err >&2
     exit 1
 fi
+
+# The cheatcode check reads each result's traces before an invariant campaign becomes one line per invariant.
 # The reason is cut before gsub: jq 1.6 runs out of memory on a reason with many separate runs of spaces.
-printf '%s' "${result}" | jq -r '
+# Both jq runs are in subshells whose stderr is /dev/null, so bash's "Killed" job message stays out of stderr.
+( set -o pipefail; printf '%s' "${result}" | jq -r '
     def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
     [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
-      | { suite: $suite, name: .key, status: .value.status, reason: .value.reason,
+      | { suite: $suite, key: .key, value: .value,
           test_contract: (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // "0x7fa9385be102ac3eac297483dd6233d62b3e1496"),
           cheat_callers: [ (.value.traces // [])[] | .[1].arena[] | .trace | select(.address == cheat_address) | .caller ] }
-    ] as $tests
-    | if ($tests | length) == 0 then
+    ] as $results
+    | if ($results | length) == 0 then
         "No tests found. A test is a function whose name starts with \"test\", inside a contract."
-      elif ($tests | any(.test_contract as $own | .cheat_callers | any(. != $own))) then
+      elif ($results | any(.test_contract as $own | .cheat_callers | any(. != $own))) then
         "FAIL a contract other than the test contract called a Foundry cheatcode (vm). Only the test contract may call cheatcodes."
       else
-        ($tests | map(.suite) | unique | length) as $suites
+        [ $results[] | .suite as $suite | (.value.invariant_predicate_results // []) as $predicates
+          | if ($predicates | length) > 0 and (.value.status != "Failure" or ($predicates | any(.status == "Failure"))) then
+              $predicates[] | { suite: $suite, name: (.name + "()"), status: .status, reason: .reason }
+            else
+              { suite: $suite, name: .key, status: .value.status, reason: (.value.reason // (.value.invariant_failures // [])[0].reason) }
+            end
+        ] as $tests
+        | ($tests | map(.suite) | unique | length) as $suites
         | $tests | sort_by(.suite, .name)[]
         | (if .status == "Success" then "PASS " elif .status == "Skipped" then "SKIP " else "FAIL " end)
           + (if $suites > 1 then .suite + "." else "" end) + .name
-          + (if .status == "Failure" and .reason != null then ": " + (.reason | tostring | .[0:2000] | gsub("\\s+"; " ") | .[0:300]) else "" end)
-      end'
-# When the memory limit stops printf, jq reads nothing and ends 0: without this check the run ends 0 with empty output.
-if [[ "${PIPESTATUS[*]}" != "0 0" ]]; then
-    echo "The results of the test run could not be read. The run may have passed its memory limit: fewer tests, or fewer calls in each test, need less memory." >&2
+          + (if .status == "Failure" and .reason != null then ": " + (.reason | tostring | .[0:2000] | gsub("[\\s\\p{Cc}]+"; " ") | .[0:300]) else "" end)
+      end' ) 2> /dev/null
+status=$?
+if [ ${status} -eq 137 ]; then
+    echo "The test run ran out of memory (memory_limit) while its results were read. Fewer tests in one test file, or fewer calls in each test, need less memory. A loop in the contract that never ends also fills it." >&2
+    exit 137
+elif [ ${status} -ne 0 ]; then
+    echo "The results of the test run could not be read (jq exit status ${status})." >&2
     exit 1
 fi
-# Lines past 500, and characters past 400 in one line, are cut, so the run's stderr stays under the file size limit.
-printf '%s' "${result}" | jq -r '
-    to_entries[] | .value.test_results | to_entries[] | select((.value.decoded_logs | length) > 0)
-    | "[" + .key + "]", (.value.decoded_logs[] | "  " + .)' \
-    | LC_ALL=C sed -n -E 's/^(.{400}).+/\1.../; 1,500p; 501s/.*/... (more lines are cut)/p' >&2
+
+( set -o pipefail; printf '%s' "${result}" | jq -r '
+    ([ to_entries[] | select((.value.test_results | length) > 0) ] | length) as $suites
+    | [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
+        | select((.value.decoded_logs // []) | length > 0) | { suite: $suite, name: .key, logs: .value.decoded_logs } ]
+    | [ sort_by(.suite, .name)[] | "[" + (if $suites > 1 then .suite + "." else "" end) + .name + "]", (.logs[] | split("\n")[] | "  " + .) ]
+    | (.[0:500][] | if length > 400 then .[0:400] + "..." else . end), (if length > 500 then "... (more lines are cut)" else empty end)' >&3 ) 3>&2 2> /dev/null \
+    || echo "The console.log lines of the test run could not be read." >&2
+exit 0

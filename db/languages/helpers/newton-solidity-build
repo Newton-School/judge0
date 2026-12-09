@@ -1,14 +1,19 @@
 #!/bin/bash
 # Compile step of judge0 language 3012. Makes a Foundry project in the sandbox around the student's Solution.sol and compiles it.
-# forge starts threads for every CPU it may use, and the sandbox lets it use every CPU of the node. On two CPUs the count stays under the process limit.
-allowed=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
-taskset -cp "$(echo "${allowed}" | shuf -n 2 | paste -sd, -)" $$ > /dev/null 2>&1
+# forge starts one solc and one thread per CPU it may use, and isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits.
+cpus=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
+taskset -cp "$(echo "${cpus}" | shuf -n 1)" $$ > /dev/null || exit 1
 mkdir src test && ln -s /usr/local/share/solidity-lib lib && cp /usr/local/bin/newton-solidity-foundry.toml foundry.toml || exit 1
 # newton-api and newton-web send one newline before the student's code. Left in, it makes solc's line numbers one more than the editor's.
-sed '1{/^\r\{0,1\}$/d;}' Solution.sol > src/Solution.sol
+# solc also rejects the byte order mark some editors put at the start of a file.
+sed '1,2s/^\xEF\xBB\xBF//; 1{/^\r\{0,1\}$/d;}' Solution.sol > src/Solution.sol
 output=$(forge build --color never 2>&1)
 status=$?
 if [ ${status} -ne 0 ]; then
+    if [ ${status} -eq 137 ] || echo "${output}" | grep -q "solc exited with signal: 9"; then
+        echo "The compiler ran out of memory while compiling your contract."
+        exit 1
+    fi
     errors=$(echo "${output}" | sed -n '/^Error/,$p')
     echo "${errors:-${output}}"
     if echo "${output}" | grep -q "No compiler version installed"; then
