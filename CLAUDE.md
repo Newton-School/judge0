@@ -279,7 +279,7 @@ language ids exist and what they invoke. Editing it requires a
   - Both steps limit themselves to two CPUs with `taskset`. forge starts
     threads for every CPU it may use, and isolate lets it use every CPU
     of the node, which would pass `max_processes_and_or_threads`. On two
-    CPUs a run holds 15 to 17 threads (arm64).
+    CPUs a run holds 15 to 18 threads (arm64).
   - A test file compiles in the run step, under the submission's
     `memory_limit`. One that imports `forge-std/Test.sol` needs about
     200 MB and is killed at 128000 KB (stderr then names the smaller
