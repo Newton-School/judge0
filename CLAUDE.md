@@ -256,53 +256,51 @@ language ids exist and what they invoke. Editing it requires a
   Measured on arm64.
 
 - **Solidity id 3012.** `source_code` is the student's `Solution.sol`.
-  `stdin` is the test case, in one of two forms: a Foundry test file that
-  imports `../src/Solution.sol`, or, when it starts with `#!`, a script
-  run next to a local chain (`anvil` on `127.0.0.1:8545`), in bash with
-  `cast` or in Node with ethers. `compile_cmd`
-  (`newton-solidity-build`) makes a Foundry project in the sandbox and
-  runs `forge build`; `run_cmd` (`newton-solidity-test`) runs
-  `forge test`, or hands a script to `newton-solidity-chain`. stdout is
-  one `PASS <name>` or `FAIL <name>: <reason>` line per test or check.
-  Everything else goes to stderr: `console.log` lines, a bash script's
-  own lines, the chain's transaction log. The seven `newton-solidity-*`
-  files live in `db/languages/helpers/`; `NewtonDockerfile` runs
+  `stdin` is the test case: a Foundry test file that imports
+  `../src/Solution.sol`. `compile_cmd` (`newton-solidity-build`) makes a
+  Foundry project in the sandbox and runs `forge build`; `run_cmd`
+  (`newton-solidity-test`) runs `forge test`. stdout is one
+  `PASS <name>` or `FAIL <name>: <reason>` line per test. `console.log`
+  lines go to stderr. The four `newton-solidity-*` files live in
+  `db/languages/helpers/`; `NewtonDockerfile` runs
   `newton-solidity-selftest`, which needs compilers Tier 16 (label
   0.42+). Contract rules:
   - A failing test still exits 0, so its status comes from comparing
     stdout with `expected_output` (Wrong Answer). Exit 1 (Runtime Error)
     means the test file did not compile with the contract, the run
     stopped before it produced results, or the results could not be read
-    (the memory limit stopped the step that prints them). A chain script
-    that wrote a check line ends 0 whatever its last command returned; one
-    that wrote none ends with the script's own exit code; one whose chain
-    stopped ends 1 with "The local chain stopped during the test".
-  - stderr is cut to 500 lines of 400 characters in each part (a test
-    file's `console.log` lines; a chain script's own output; the chain
-    log), so it stays under `max_file_size`. anvil writes its log to a
-    file, so a contract that logs past `max_file_size` stops the chain.
+    (the memory limit stopped the step that prints them).
+  - stderr is cut to 500 lines of 400 characters, so it stays under
+    `max_file_size`.
   - isolate deletes symbolic links from the box when a step ends, so
     `run_cmd` makes the `lib` link to `/usr/local/share/solidity-lib`
     again. Don't replace the link with a copy: that writes 3.9 MB of
     library sources into the box on every run.
-  - Both steps limit themselves to two CPUs with `taskset`. forge and
-    anvil start threads for every CPU they may use, and isolate lets them
-    use every CPU of the node, which would pass
-    `max_processes_and_or_threads`. On two CPUs a test file run holds 15
-    threads and a chain script 14 to 23, depending on the script (arm64).
+  - Both steps limit themselves to two CPUs with `taskset`. forge starts
+    threads for every CPU it may use, and isolate lets it use every CPU
+    of the node, which would pass `max_processes_and_or_threads`. On two
+    CPUs a run holds 15 to 17 threads (arm64).
   - A test file compiles in the run step, under the submission's
     `memory_limit`. One that imports `forge-std/Test.sol` needs about
     200 MB and is killed at 128000 KB (stderr then names the smaller
-    imports); with `TestBase` from `forge-std/Base.sol` and
-    `StdAssertions` from `forge-std/StdAssertions.sol` a run stays under
-    60 MB. Measured on arm64.
+    imports); with OpenZeppelin's ERC721 or Governor in the contract it
+    needs 332 to 353 MB, over the 256000 KB newton-api sends. With
+    `TestBase` from `forge-std/Base.sol` and `StdAssertions` from
+    `forge-std/StdAssertions.sol` a run stays under 60 MB; `StdCheats` or
+    `console.sol` bring it to about 95 MB. Measured on arm64.
+  - forge repeats the test contract's deployment trace in every test's
+    result, so the result grows with the square of the number of tests in
+    a file. Under the limits newton-api sends (2 s of CPU, 256000 KB) a
+    file of 50 tests took 0.8 s, one of 75 took 1.3 s, one of 100 reached
+    the time limit and one of 200 the memory limit (arm64). A question
+    with many tests needs several test cases.
   - The build drops one leading empty line (newton-api sends one), so
     solc's line numbers match the editor's.
   - Only the test contract may call cheatcodes (`vm`): a call from the
-    student's contract turns the whole run into one FAIL line. In a
-    chain script `forge` is `newton-solidity-forge`, which does the same
-    for a `forge script` that reaches anvil's admin methods through
-    `vm.rpc`.
+    student's contract turns the whole run into one FAIL line. A Foundry
+    script the student writes (`vm.startBroadcast`) gets that line too
+    when a test calls it, so a deploy question asks for a plain contract
+    that deploys.
   - An invariant test's handler is not the test contract, so it can't
     call cheatcodes either. For calls from several users, send the
     handler's calls through small forwarding contracts
@@ -328,35 +326,10 @@ language ids exist and what they invoke. Editing it requires a
     and Foundry skips a fuzz input whose call returns its assume marker,
     which the student's contract can revert with. Put the edge values a
     grade depends on in unit tests.
-  - A chain script gets `DEPLOYER`, `ALICE`, `BOB` and their `_KEY`
-    variables, `deploy`, `check` and `calc` in bash, and `test`,
-    `assert`, `artifact`, `ethers`, `provider`, `deployer`, `alice`,
-    `bob` in Node. ethers is loaded from Node's global folder because
-    isolate does not pass `NODE_PATH`.
-  - `check` compares the whole values. An empty actual value is a FAIL
-    (`got nothing`), because a call that reverts prints nothing; to check
-    that a call reverts, compare
-    `$(cast call ... > /dev/null 2>&1 && echo ok || echo reverted)` with
-    `reverted`. cast's note after a number (`100000 [1e5]`) is dropped on
-    both sides and in `calc`, and an address anywhere in a value matches
-    in any letter case (cast prints addresses checksummed, `$ALICE` is
-    lower case). A result line shows the first 200 characters of each
-    value, with `...` when it is longer.
-  - `deploy` writes `FAIL deploy <Name>: ...` and returns 1 when it
-    cannot deploy, because a revert check on an empty address passes.
-    For an address that comes another way (a `forge script`), check that
-    it holds code first:
-    `check "Bank deployed" "$(cast code "$bank" 2>/dev/null | grep -q '^0x.' && echo yes || echo no)" yes`.
-    To check that a constructor reverts, use `cast send --create`, not
-    `deploy`.
-  - When anvil exits, does not answer within 4 s of wall time, or the
-    port answers but this run's anvil has exited (another run's chain,
-    with network access on), the run ends with exit 1 and "The local
-    chain did not start." on stderr.
-  - A chain script must not leave a process running. The run waits for
-    every process that holds the script's output, so `sleep 300 &` ends
-    at the wall time limit with no result lines. `wait` for a background
-    job, or start it with `> /dev/null 2>&1 &`.
+  - A test runs in forge's own EVM, not on a chain. The sender of a call
+    pays no gas fee (`vm.txGasPrice` only sets what the contract reads),
+    the 24 KB contract size limit is not applied, and `block.timestamp`
+    and `block.number` start at 1.
 
 ## Build commands
 
@@ -411,9 +384,9 @@ JUDGE0_URL=http://localhost:2358 ./bin/newton-smoke-test
 
 Submits a hello-world or equivalent behavioral smoke for every active language
 id, including MIPS state capture and error paths, 3011's Wi-Fi and BLE
-cases and unsupported Soft-AP case, and 3012's test file, two chain scripts
-and contract error. Expected: **55 PASS / 0 FAIL / 0 SKIP**
-on amd64; **53 PASS / 0 FAIL / 2 SKIP** on arm64 (NASM and FreeBASIC are
+cases and unsupported Soft-AP case, and 3012's test file and contract
+error. Expected: **53 PASS / 0 FAIL / 0 SKIP**
+on amd64; **51 PASS / 0 FAIL / 2 SKIP** on arm64 (NASM and FreeBASIC are
 amd64-only upstream). Verilog waveforms, CircuitRun result artifacts, and
 MIPS state and text add asset checks; the Bash lane contributes three
 (hello-world, `man`, `whatis`).
@@ -511,7 +484,7 @@ in `judge0.conf` explain each. Summary:
   bumped 0.29 → 0.33 (which carries `DOTNET_EnableWriteXorExecute=0`
   for the W^X / RLIMIT_FSIZE workaround), propagated into isolate via
   `-E DOTNET_EnableWriteXorExecute` in `IsolateJob`. Smoke target
-  was 28/0/0 at 0.76; it is 55/0/0 on amd64 with lanes 3001, 3010, 3011,
+  was 28/0/0 at 0.76; it is 53/0/0 on amd64 with lanes 3001, 3010, 3011,
   and 3012 (see "End-to-end smoke test").
 - **The compiler base is pinned by commit SHA, not semver.** The compilers
   workflow pushes `judge0-newton-compiler:<git-sha>` and `:latest` only; the

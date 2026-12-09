@@ -6,10 +6,6 @@ taskset -cp "$(echo "${allowed}" | shuf -n 2 | paste -sd, -)" $$ > /dev/null 2>&
 # isolate deletes symbolic links from the sandbox folder when a step ends, so the link the compile step made is gone.
 ln -sfn /usr/local/share/solidity-lib lib
 cat > test/Solution.t.sol
-# A test case that starts with "#!" is a script for a local chain, not a Foundry test file.
-if [ "$(head -c 2 test/Solution.t.sol)" = "#!" ]; then
-    exec /usr/local/bin/newton-solidity-chain
-fi
 if ! grep -q '[^[:space:]]' test/Solution.t.sol; then
     echo "No tests to run. Write a test contract in the tests tab."
     exit 0

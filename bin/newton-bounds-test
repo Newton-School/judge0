@@ -40,10 +40,11 @@
 #                         (a 3010 CE here reads as status '?' in sync mode and as a
 #                         poll timeout in async); bin/newton-smoke-test checks it with
 #                         base64_encoded=true.
-#   - 3012 Solidity — HELLO is a Foundry test file in stdin. TLE/OOM are chain scripts
-#                     (stdin starting with "#!"): BASH_TLE in bash, NODE_OOM in Node. A
-#                     contract cannot be the probe: the EVM gas limit ends a looping call
-#                     as a failed test, which is status Accepted with a FAIL line.
+#   - 3012 Solidity — HELLO, TLE and OOM are Foundry test files in stdin. TLE is a fuzz
+#                     test set to 100000000 runs. OOM imports forge-std/Test.sol, which
+#                     the compiler needs about 200 MB for. A contract cannot be the
+#                     probe: the EVM gas limit ends a looping call as a failed test,
+#                     which is status Accepted with a FAIL line.
 #   - 43 Plain Text — HELLO only (cat-based; can't busy-loop or alloc).
 #   - 45 NASM   — HELLO + TLE  (raw-asm OOM via brk/mmap is impractical here)
 #   - 46 Bash   — HELLO + TLE  (bash mass-alloc is awkward)
@@ -649,8 +650,7 @@ CDLAB_OOM="
 /* ==== FILE: main.c ==== */
 $C_OOM"
 
-# Solidity 3012 — stdin is the test case: a Foundry test file, or a script run
-# next to a local chain (anvil) when it starts with "#!".
+# Solidity 3012 — stdin is the test case: a Foundry test file.
 SOLIDITY_HELLO='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 contract Counter {
@@ -666,11 +666,24 @@ contract CounterTest is TestBase, StdAssertions {
     Counter counter = new Counter();
     function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }
 }'
-# Built from BASH_TLE / NODE_OOM so the 3012 probes stay identical to ids 46 and 1999.
-SOLIDITY_TLE_STDIN="#!/bin/bash
-$BASH_TLE"
-SOLIDITY_OOM_STDIN="#!/usr/bin/env node
-$NODE_OOM"
+SOLIDITY_TLE_STDIN='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {TestBase} from "forge-std/Base.sol";
+import {StdAssertions} from "forge-std/StdAssertions.sol";
+import {Counter} from "../src/Solution.sol";
+contract CounterTest is TestBase, StdAssertions {
+    Counter counter = new Counter();
+    /// forge-config: default.fuzz.runs = 100000000
+    function testFuzz_Add(uint128 amount) public { for (uint256 i = 0; i < 1000; i++) counter.add(amount); }
+}'
+SOLIDITY_OOM_STDIN='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {Test} from "forge-std/Test.sol";
+import {Counter} from "../src/Solution.sol";
+contract CounterTest is Test {
+    Counter counter = new Counter();
+    function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }
+}'
 
 # ── plan ──
 TLE_OPTS='{"cpu_time_limit":1,"wall_time_limit":5}'

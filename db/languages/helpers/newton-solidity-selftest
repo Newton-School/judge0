@@ -4,10 +4,10 @@
 WANT_SOLC=0.8.39 WANT_FOUNDRY=1.10.1
 
 fatal() {
-    echo "newton-solidity-selftest: $1. Language 3012 needs forge, cast, anvil, solc, jq, ethers and the contract libraries from compilers Tier 16 (image label 0.42 or later); check the FROM line in NewtonDockerfile." >&2
+    echo "newton-solidity-selftest: $1. Language 3012 needs forge, solc, jq and the contract libraries from compilers Tier 16 (image label 0.42 or later); check the FROM line in NewtonDockerfile." >&2
     exit 1
 }
-for tool in forge cast anvil solc jq node taskset; do
+for tool in forge solc jq taskset; do
     command -v "${tool}" > /dev/null || fatal "${tool} is missing"
 done
 [ -d /usr/local/share/solidity-lib/forge-std/src ] && [ -d /usr/local/share/solidity-lib/openzeppelin-contracts/contracts ] || fatal "/usr/local/share/solidity-lib is incomplete"
@@ -57,27 +57,6 @@ contract CounterTest is TestBase, StdAssertions {
 }
 SOLIDITY
 )" $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3'
-
-expect "chain script in bash" "${counter}" "$(cat <<'SCRIPT'
-#!/bin/bash
-counter=$(deploy Counter)
-cast send --private-key "${ALICE_KEY}" "${counter}" "add(uint256)" 5 > /dev/null
-check "count after add" "$(cast call "${counter}" "count()(uint256)")" 5
-check "owner" "$(cast call "${counter}" "owner()(address)")" "${DEPLOYER}"
-SCRIPT
-)" $'PASS count after add\nPASS owner'
-
-expect "chain script in Node" "${counter}" "$(cat <<'SCRIPT'
-#!/usr/bin/env node
-test('count after add', async () => {
-  const { abi, bytecode } = artifact('Counter');
-  const counter = await new ethers.ContractFactory(abi, bytecode, deployer).deploy();
-  await counter.waitForDeployment();
-  await (await counter.connect(alice).add(5)).wait();
-  assert.equal(await counter.count(), 5n);
-});
-SCRIPT
-)" "PASS count after add"
 
 # The source starts with the newline newton-api and newton-web add: the error must name line 3, as the editor shows it.
 expect "compile error names the editor's line" $'\n// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\ncontract Counter { uint256 public count }\n' "" '*Solution.sol:3:*'

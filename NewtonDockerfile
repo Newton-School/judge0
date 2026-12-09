@@ -122,7 +122,7 @@ RUN RAILS_ENV=production bundle
 # m4; image label 0.39+) and fails the build on an older compiler base BY
 # DESIGN: an image whose 3010 lane cannot compile is never produced. Keep
 # the FROM line on a Tier 16 compilers SHA.
-# newton-solidity-selftest (language 3012) needs compilers Tier 16 (Foundry, solc, jq, ethers; image label 0.42+), so an older compiler base fails here too.
+# newton-solidity-selftest (language 3012) needs compilers Tier 16 (forge, solc, jq; image label 0.42+), so an older compiler base fails here too.
 # The whole directory is copied, so any helper active.rb names (the lint
 # below checks it is in db/languages/helpers/) is in the image too.
 COPY db/languages/helpers/ /usr/local/bin/

@@ -850,8 +850,7 @@ s : NUM ::
 # Kotlin (78), Scala 3 (81) revived for re-introduced course tracks.
 # ────────────────────────────────────────────────────────────────────────
 
-# Solidity 3012 — stdin is the test case: a Foundry test file, or a script run
-# next to a local chain (anvil) when it starts with "#!".
+# Solidity 3012 — stdin is the test case: a Foundry test file.
 SRC_SOLIDITY='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 contract Counter {
@@ -869,20 +868,6 @@ contract CounterTest is TestBase, StdAssertions {
     function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }
     function test_AddWrong() public { counter.add(2); assertEq(counter.count(), 3); }
 }'
-
-STDIN_SOLIDITY_CHAIN_BASH='#!/bin/bash
-counter=$(deploy Counter)
-cast send --private-key "${ALICE_KEY}" "${counter}" "add(uint256)" 5 > /dev/null
-check "count after add" "$(cast call "${counter}" "count()(uint256)")" 5'
-
-STDIN_SOLIDITY_CHAIN_NODE='#!/usr/bin/env node
-test("count after add", async () => {
-  const { abi, bytecode } = artifact("Counter");
-  const counter = await new ethers.ContractFactory(abi, bytecode, deployer).deploy();
-  await counter.waitForDeployment();
-  await (await counter.connect(alice).add(5)).wait();
-  assert.equal(await counter.count(), 5n);
-});'
 
 SRC_SOLIDITY_BAD='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
@@ -1039,8 +1024,6 @@ section "Solidity (3012)"
 LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"memory_limit":256000,"stack_limit":64000,"max_processes_and_or_threads":60,"enable_per_process_and_thread_time_limit":false,"enable_per_process_and_thread_memory_limit":false,"max_file_size":1024}'
 t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
     $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3' "$LIMITS_SOLIDITY"
-t_stdin "Chain script in bash (3012)"         3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_BASH" "PASS count after add" "$LIMITS_SOLIDITY"
-t_stdin "Chain script in Node, ethers (3012)" 3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_CHAIN_NODE" "PASS count after add" "$LIMITS_SOLIDITY"
 t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
 
 # Archived languages are intentionally not tested here — the smoke test

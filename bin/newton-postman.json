@@ -736,7 +736,7 @@
     },
     {
       "name": "Solidity (3012)",
-      "description": "Solidity lane 3012. source_code is the student's Solution.sol. stdin is the test case: a Foundry test file, or a script run next to a local chain (anvil) when it starts with \"#!\" (bash with cast, or Node with ethers). stdout is one PASS or FAIL line per check; a failing check still exits 0, so without expected_output the status is Accepted. Mirrors the 3012 cases in bin/newton-smoke-test.",
+      "description": "Solidity lane 3012. source_code is the student's Solution.sol. stdin is the test case: a Foundry test file. stdout is one PASS or FAIL line per test; a failing test still exits 0, so without expected_output the status is Accepted. Mirrors the 3012 cases in bin/newton-smoke-test.",
       "item": [
         {
           "name": "Foundry test file (3012)",
@@ -746,26 +746,6 @@
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "url": {"raw": "{{base_url}}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
             "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\ncontract Counter {\\n    uint256 public count;\\n    function add(uint256 amount) external { count += amount; }\\n}\",\n  \"stdin\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\nimport {TestBase} from \\\"forge-std/Base.sol\\\";\\nimport {StdAssertions} from \\\"forge-std/StdAssertions.sol\\\";\\nimport {Counter} from \\\"../src/Solution.sol\\\";\\ncontract CounterTest is TestBase, StdAssertions {\\n    Counter counter = new Counter();\\n    function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }\\n    function test_AddWrong() public { counter.add(2); assertEq(counter.count(), 3); }\\n}\",\n  \"cpu_time_limit\": 2,\n  \"cpu_extra_time\": 2,\n  \"wall_time_limit\": 6,\n  \"memory_limit\": 256000,\n  \"stack_limit\": 64000,\n  \"max_processes_and_or_threads\": 60,\n  \"enable_per_process_and_thread_time_limit\": false,\n  \"enable_per_process_and_thread_memory_limit\": false,\n  \"max_file_size\": 1024\n}"}
-          }
-        },
-        {
-          "name": "Chain script in bash (3012)",
-          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test(\"Accepted\", () => pm.expect(pm.response.json().status.description).to.eql(\"Accepted\"));", "pm.test(\"check passed\", () => pm.expect(pm.response.json().stdout).to.include(\"PASS count after add\"));"]}}],
-          "request": {
-            "method": "POST",
-            "header": [{"key": "Content-Type", "value": "application/json"}],
-            "url": {"raw": "{{base_url}}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
-            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\ncontract Counter {\\n    uint256 public count;\\n    function add(uint256 amount) external { count += amount; }\\n}\",\n  \"stdin\": \"#!/bin/bash\\ncounter=$(deploy Counter)\\ncast send --private-key \\\"${ALICE_KEY}\\\" \\\"${counter}\\\" \\\"add(uint256)\\\" 5 > /dev/null\\ncheck \\\"count after add\\\" \\\"$(cast call \\\"${counter}\\\" \\\"count()(uint256)\\\")\\\" 5\",\n  \"cpu_time_limit\": 2,\n  \"cpu_extra_time\": 2,\n  \"wall_time_limit\": 6,\n  \"memory_limit\": 256000,\n  \"stack_limit\": 64000,\n  \"max_processes_and_or_threads\": 60,\n  \"enable_per_process_and_thread_time_limit\": false,\n  \"enable_per_process_and_thread_memory_limit\": false,\n  \"max_file_size\": 1024\n}"}
-          }
-        },
-        {
-          "name": "Chain script in Node, ethers (3012)",
-          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test(\"Accepted\", () => pm.expect(pm.response.json().status.description).to.eql(\"Accepted\"));", "pm.test(\"check passed\", () => pm.expect(pm.response.json().stdout).to.include(\"PASS count after add\"));"]}}],
-          "request": {
-            "method": "POST",
-            "header": [{"key": "Content-Type", "value": "application/json"}],
-            "url": {"raw": "{{base_url}}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
-            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.20;\\ncontract Counter {\\n    uint256 public count;\\n    function add(uint256 amount) external { count += amount; }\\n}\",\n  \"stdin\": \"#!/usr/bin/env node\\ntest(\\\"count after add\\\", async () => {\\n  const { abi, bytecode } = artifact(\\\"Counter\\\");\\n  const counter = await new ethers.ContractFactory(abi, bytecode, deployer).deploy();\\n  await counter.waitForDeployment();\\n  await (await counter.connect(alice).add(5)).wait();\\n  assert.equal(await counter.count(), 5n);\\n});\",\n  \"cpu_time_limit\": 2,\n  \"cpu_extra_time\": 2,\n  \"wall_time_limit\": 6,\n  \"memory_limit\": 256000,\n  \"stack_limit\": 64000,\n  \"max_processes_and_or_threads\": 60,\n  \"enable_per_process_and_thread_time_limit\": false,\n  \"enable_per_process_and_thread_memory_limit\": false,\n  \"max_file_size\": 1024\n}"}
           }
         },
         {
