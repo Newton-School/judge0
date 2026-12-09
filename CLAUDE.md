@@ -37,7 +37,7 @@ compilers image). Don't conflate them.
 │   ├── load-config                  # sources judge0.conf, sets RAILS env
 │   └── dev/{shell,bundle,clean,...} # dev helpers
 ├── bin/
-│   ├── newton-smoke-test            # end-to-end smoke, every active language id (55 checks on amd64)
+│   ├── newton-smoke-test            # end-to-end smoke, every active language id (54 checks on amd64)
 │   ├── newton-postman.json          # Postman mirror of newton-smoke-test (same sections + case names)
 │   ├── newton-bounds-test           # HELLO / TLE / OOM enforcement probes, sync + async
 │   ├── lint-active-rb               # active.rb + archived.rb lint (also runs at image build)
@@ -259,48 +259,70 @@ language ids exist and what they invoke. Editing it requires a
   `stdin` is the test case: a Foundry test file that imports
   `../src/Solution.sol`. `compile_cmd` (`newton-solidity-build`) makes a
   Foundry project in the sandbox and runs `forge build`; `run_cmd`
-  (`newton-solidity-test`) runs `forge test`. stdout is one
-  `PASS <name>` or `FAIL <name>: <reason>` line per test. `console.log`
-  lines go to stderr. The four `newton-solidity-*` files live in
-  `db/languages/helpers/`; `NewtonDockerfile` runs
+  (`newton-solidity-test`) runs `forge test`. stdout has one line per
+  test, sorted by name: `PASS <name>`, `SKIP <name>` or
+  `FAIL <name>: <reason>`, with one line for each `invariant_` function.
+  When more than one test contract has tests, each name starts with its
+  contract's name and a dot. A test file with no code prints
+  `No tests to run. …` and one without test functions `No tests found. …`.
+  `console.log` lines go to stderr. The four `newton-solidity-*` files
+  live in `db/languages/helpers/`; `NewtonDockerfile` runs
   `newton-solidity-selftest`, which needs compilers Tier 16 (label
   0.42+). Contract rules:
   - A failing test still exits 0, so its status comes from comparing
-    stdout with `expected_output` (Wrong Answer). Exit 1 (Runtime Error)
-    means the test file did not compile with the contract, the run
-    stopped before it produced results, or the results could not be read
-    (the memory limit stopped the step that prints them).
-  - stderr is cut to 500 lines of 400 characters, so it stays under
+    stdout with `expected_output` (Wrong Answer); with no
+    `expected_output`, a run that exits 0 is Accepted whatever its lines
+    say. Exit 1 (Runtime Error) means the test file did not compile with
+    the contract or the run stopped before it produced results; exit 137
+    means the memory limit stopped it (newton-api reports exit 137 as
+    Memory Limit Exceeded). stderr gives the reason in both cases.
+  - All stderr is cut to 500 lines of 400 characters, so it stays under
     `max_file_size`.
   - isolate deletes symbolic links from the box when a step ends, so
     `run_cmd` makes the `lib` link to `/usr/local/share/solidity-lib`
     again. Don't replace the link with a copy: that writes 3.9 MB of
     library sources into the box on every run.
-  - Both steps limit themselves to two CPUs with `taskset`. forge starts
-    threads for every CPU it may use, and isolate lets it use every CPU
-    of the node, which would pass `max_processes_and_or_threads`. On two
-    CPUs a run holds 15 to 18 threads (arm64).
+  - Both steps pin themselves to one CPU with `taskset`. forge starts one
+    solc and one thread per CPU it may use, and isolate lets it use every
+    CPU of the node: on two CPUs an OpenZeppelin contract tested with
+    `forge-std/Test.sol` ran two solc at once and went over 256000 KB. On
+    one CPU a run holds 7 threads (arm64), so
+    `max_processes_and_or_threads` must be at least 7 (6 stops the run),
+    and fuzz inputs, which depend on the number of CPUs, are the same on
+    every node.
+  - A run whose test file imports forge-std writes `out/Vm.sol/Vm.json`
+    (750,443 bytes), so `max_file_size` must be at least 740 KB; 700 stops
+    the run.
   - A test file compiles in the run step, under the submission's
-    `memory_limit`. One that imports `forge-std/Test.sol` needs about
-    200 MB and is killed at 128000 KB (stderr then names the smaller
-    imports); with OpenZeppelin's ERC721 or Governor in the contract it
-    needs 332 to 353 MB, over the 256000 KB newton-api sends. With
-    `TestBase` from `forge-std/Base.sol` and `StdAssertions` from
-    `forge-std/StdAssertions.sol` a run stays under 60 MB; `StdCheats` or
-    `console.sol` bring it to about 95 MB. Measured on arm64.
+    `memory_limit`. Whole-box peaks: `TestBase` from `forge-std/Base.sol`
+    and `StdAssertions` from `forge-std/StdAssertions.sol` about 38 MB;
+    adding `StdCheats` or `console.sol` about 94 MB; `forge-std/Test.sol`
+    about 175 MB, killed at 128000 KB (stderr then names the smaller
+    imports); `Test.sol` with OpenZeppelin's ERC1155, ERC20Permit, ERC721
+    or ERC721Enumerable in the contract 182 to 185 MB, and with Governor
+    about 210 MB. Measured on arm64.
   - forge repeats the test contract's deployment trace in every test's
-    result, so the result grows with the square of the number of tests in
-    a file. Under the limits newton-api sends (2 s of CPU, 256000 KB) a
-    file of 50 tests took 0.8 s, one of 75 took 1.3 s, one of 100 reached
-    the time limit and one of 200 the memory limit (arm64). A question
-    with many tests needs several test cases.
+    result, so the result grows with the square of the number of tests in a
+    file. Under the limits newton-api sends (2 s of CPU, 256000 KB) a file
+    of 50 tests of 20 calls each took 0.53 s and 65 MB, one of 100 took 1.33
+    to 1.37 s and up to 209 MB, and one of 200 one-call tests ran out of
+    memory. solc also needs memory for each assertion: 30 tests of 20
+    `assertEq` calls compiled at about 213 MB and 1.7 s of CPU, and 40 ran
+    out. Measured on arm64. A question with many tests needs several test
+    cases.
+  - Each test may use 100,000,000 gas (`gas_limit`). A contract that
+    loops forever on storage writes ends as a FAIL line; one that loops
+    forever on external calls fills the memory limit first (exit 137).
   - The build drops one leading empty line (newton-api sends one), so
-    solc's line numbers match the editor's.
-  - Only the test contract may call cheatcodes (`vm`): a call from the
-    student's contract turns the whole run into one FAIL line. A Foundry
-    script the student writes (`vm.startBroadcast`) gets that line too
-    when a test calls it, so a deploy question asks for a plain contract
-    that deploys.
+    solc's line numbers match the editor's, and a byte order mark at the
+    start of either file. Compiler warnings about the bundled libraries'
+    own files are hidden (`ignored_warnings_from`).
+  - Only the test contract may call cheatcodes (`vm`): a call from any
+    other contract turns the whole run into one FAIL line. A helper
+    contract in the test file may still deploy the student's contract
+    with `new` (`dynamic_test_linking = false`). A Foundry script the
+    student writes (`vm.startBroadcast`) gets that line when a test calls
+    it, so a deploy question asks for a plain contract that deploys.
   - An invariant test's handler is not the test contract, so it can't
     call cheatcodes either. For calls from several users, send the
     handler's calls through small forwarding contracts
@@ -309,9 +331,8 @@ language ids exist and what they invoke. Editing it requires a
     student's contract and list the callers with `targetSender` in
     `setUp`. Invariant tests run 16 runs of depth 50 (`[invariant]` in
     `newton-solidity-foundry.toml`, raised per test with an inline
-    `forge-config` comment) with the fuzz seed. A contract with two
-    `invariant_` functions gave one result line, so give each invariant
-    its own test contract.
+    `forge-config` comment) with the fuzz seed; Foundry's default of 256
+    runs of depth 500 took 1.4 s of CPU on a one-function contract.
   - A test must reach the student's code through calls to a deployed
     contract. Student code that runs inside the test contract (an
     internal library function, a contract the test inherits) passes the
@@ -326,6 +347,13 @@ language ids exist and what they invoke. Editing it requires a
     and Foundry skips a fuzz input whose call returns its assume marker,
     which the student's contract can revert with. Put the edge values a
     grade depends on in unit tests.
+  - Cheatcodes that open a network connection, such as
+    `vm.createSelectFork`, fail (`--no-network`). File cheatcodes such as
+    `vm.readFile` are off (`fs_permissions = []`) unless an inline
+    `forge-config` comment in the test file turns them on; `vm.getCode`
+    is not one of them and works.
+  - Don't call `vm.pauseTracing`: forge's JSON output then fails
+    (`key must be a string`) and every run is a Runtime Error.
   - A test runs in forge's own EVM, not on a chain. The sender of a call
     pays no gas fee (`vm.txGasPrice` only sets what the contract reads),
     the 24 KB contract size limit is not applied, and `block.timestamp`
@@ -384,9 +412,9 @@ JUDGE0_URL=http://localhost:2358 ./bin/newton-smoke-test
 
 Submits a hello-world or equivalent behavioral smoke for every active language
 id, including MIPS state capture and error paths, 3011's Wi-Fi and BLE
-cases and unsupported Soft-AP case, and 3012's test file and contract
-error. Expected: **53 PASS / 0 FAIL / 0 SKIP**
-on amd64; **51 PASS / 0 FAIL / 2 SKIP** on arm64 (NASM and FreeBASIC are
+cases and unsupported Soft-AP case, and 3012's test file, contract
+error and OpenZeppelin case. Expected: **54 PASS / 0 FAIL / 0 SKIP**
+on amd64; **52 PASS / 0 FAIL / 2 SKIP** on arm64 (NASM and FreeBASIC are
 amd64-only upstream). Verilog waveforms, CircuitRun result artifacts, and
 MIPS state and text add asset checks; the Bash lane contributes three
 (hello-world, `man`, `whatis`).
@@ -396,8 +424,8 @@ Two companions move with the smoke test when a language is added:
 (folders follow the smoke sections, same case names), and
 `bin/newton-bounds-test` probes HELLO / TLE (`cpu_time_limit=1`) / OOM
 (64 MB cap, 200 MB alloc) per language in sync and async mode — 73 probes
-per mode with 3011's radio probes (27 HELLO + 26 TLE + 19 OOM + 1 CircuitRun
-3009 low-memory).
+per mode with 3011's radio probes (27 HELLO + 26 TLE + 18 OOM + the 64 MB
+low-memory floors of CircuitRun 3009 and Solidity 3012).
 
 **Plain-text API mode cannot return non-ASCII output.** judge0 stores
 stdout/stderr/compile_output base64-encoded and decodes them as binary,
@@ -484,7 +512,7 @@ in `judge0.conf` explain each. Summary:
   bumped 0.29 → 0.33 (which carries `DOTNET_EnableWriteXorExecute=0`
   for the W^X / RLIMIT_FSIZE workaround), propagated into isolate via
   `-E DOTNET_EnableWriteXorExecute` in `IsolateJob`. Smoke target
-  was 28/0/0 at 0.76; it is 53/0/0 on amd64 with lanes 3001, 3010, 3011,
+  was 28/0/0 at 0.76; it is 54/0/0 on amd64 with lanes 3001, 3010, 3011,
   and 3012 (see "End-to-end smoke test").
 - **The compiler base is pinned by commit SHA, not semver.** The compilers
   workflow pushes `judge0-newton-compiler:<git-sha>` and `:latest` only; the
@@ -493,25 +521,29 @@ in `judge0.conf` explain each. Summary:
   `org.opencontainers.image.version` label — a semver tag for a new build
   will not exist. `NewtonDockerfile` pins
   `5a5d9de3248619fc998203af2b8eacde1519b990` (Newton-School/compilers#29,
-  label 0.43: Tier 16 Solidity, forge and solc for lane 3012, added by #28
-  as label 0.42), pushed by the compilers workflow as `:<sha>` and
+  label 0.43: #28's Tier 16 Solidity for lane 3012, forge and solc without
+  cast and anvil), pushed by the compilers workflow as `:<sha>` and
   `:latest` (digest `sha256:d1b7dff8…`). It sits on #27 (label 0.41:
-  CircuitRun ESP32-S3 Wi-Fi and BLE for lane 3011, `86b41a5fd547…`,
-  digest `sha256:ed01ff27…`),
-  on #26 (label 0.40: CircuitRun ESP32-S3 for
-  lane 3011, `c51f91f531a5…`, digest `sha256:526537d7…`), on #23 (label
-  0.39: Tier 15 flex/bison/libfl/liby for lane 3010, built by
-  hand on the build box as `:f8f215eac832…` and `:0.39`, digest
-  `sha256:e7ffeab5…`), on #22, which caps CircuitRun's arduino-cli at
-  `--jobs 4` / `GOMAXPROCS=4` so Arduino builds fit isolate's
-  RLIMIT_NPROC, and #21, which added man-db for the Bash lane. CI here
+  CircuitRun ESP32-S3 Wi-Fi and BLE for lane 3011, `86b41a5fd547…`, digest
+  `sha256:ed01ff27…`), on #26 (label 0.40: CircuitRun ESP32-S3 for lane
+  3011, `c51f91f531a5…`, digest `sha256:526537d7…`), on #23 (label 0.39:
+  Tier 15 flex/bison/libfl/liby for lane 3010, built by hand on the build
+  box as `:f8f215eac832…` and `:0.39`, digest `sha256:e7ffeab5…`), on #22,
+  which caps CircuitRun's arduino-cli at `--jobs 4` / `GOMAXPROCS=4` so
+  Arduino builds fit isolate's RLIMIT_NPROC, and #21, which added man-db
+  for the Bash lane. CI here
   likewise tags by SHA (CodeBuild pushes ECR `judge0:<git-sha>`, the staging
   workflow Docker Hub `newton-judge0:<git-sha>`, each plus `:latest`), so the
   version numbers elsewhere in this file are a local-build convention rather
   than anything CI produces.
 - Production is two stacks (see "judge0.conf knobs"), each pinned to an
   ECR image by git SHA (`405612465938.dkr.ecr.ap-south-1.amazonaws.com/judge0:<sha>`,
-  set in kubernetes-cluster-infra `clusters/newton-core/base/code-compiler/deployment.yaml`).
+  set in kubernetes-cluster-infra `clusters/newton-core/base/code-compiler/deployment.yaml`,
+  four lines, and in `clusters/newton-core/prod/code-compiler/deployment.yaml`
+  for the four `-surge` copies). A bump changes all eight: every API pod runs
+  `db:seed` at start (`scripts/server`), which deletes every language row and
+  writes its own image's `active.rb`, so a pod on an older image removes the
+  newer languages.
   As of 2026-10-17 both stacks (`judge0-public-api/-worker` and
   `judge0-api/-worker`) run `judge0:f4dd691cea8c…` (lane 3010 on compiler
   base f8f215e / label 0.39; smoke 36/0/0 against

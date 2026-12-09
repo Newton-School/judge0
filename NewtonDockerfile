@@ -1,9 +1,10 @@
 # Compiler base is pinned to the commit SHA the compilers CI actually pushes;
 # the 0.x numbers in that repo are a doc convention, not published tags.
-# 5a5d9de = Newton-School/compilers#29 (label 0.43): Tier 16 Solidity
-# (forge, solc) for lane 3012, on top of #27's ESP32-S3 Wi-Fi and BLE for
-# lane 3011 and #23's Tier 15 flex/bison for lane 3010. Pushed by the
-# compilers workflow as :<sha> and :latest (digest sha256:d1b7dff8…).
+# 5a5d9de = Newton-School/compilers#29 (label 0.43): #28's Tier 16 Solidity
+# (forge, solc) for lane 3012 without cast and anvil, on top of #27's
+# ESP32-S3 Wi-Fi and BLE for lane 3011 and #23's Tier 15 flex/bison for
+# lane 3010. Pushed by the compilers workflow as :<sha> and :latest
+# (digest sha256:d1b7dff8…).
 FROM newtonschool/judge0-newton-compiler:5a5d9de3248619fc998203af2b8eacde1519b990 AS production
 
 
@@ -117,12 +118,12 @@ RUN RAILS_ENV=production bundle
 # Step 5: sandbox-side helpers for language 3001 (newton-mars-run and its
 # MARS text dump format), 3010 (C + Lex/Yacc) and 3012 (Solidity). They go
 # to /usr/local/bin because isolate mounts /usr into the sandbox but not /api.
-# The self-test builds and runs real flex/bison/GCC 9.5 programs, so this
-# layer REQUIRES compilers Tier 15 (flex, bison, libfl-dev, libbison-dev,
-# m4; image label 0.39+) and fails the build on an older compiler base BY
-# DESIGN: an image whose 3010 lane cannot compile is never produced. Keep
-# the FROM line on a Tier 16 compilers SHA.
-# newton-solidity-selftest (language 3012) needs compilers Tier 16 (forge, solc, jq; image label 0.42+), so an older compiler base fails here too.
+# The self-tests build and run real programs, so this layer fails the build
+# on an older compiler base BY DESIGN: an image whose 3010 or 3012 lane
+# cannot compile is never produced. newton-cdlab-selftest REQUIRES compilers
+# Tier 15 (flex, bison, libfl-dev, libbison-dev, m4; image label 0.39+), and
+# newton-solidity-selftest REQUIRES Tier 16 (forge, solc, jq; label 0.42+).
+# Keep the FROM line on a Tier 16 compilers SHA.
 # The whole directory is copied, so any helper active.rb names (the lint
 # below checks it is in db/languages/helpers/) is in the image too.
 COPY db/languages/helpers/ /usr/local/bin/
