@@ -14,6 +14,9 @@ done
 solc --version | grep -q -F "Version: ${WANT_SOLC}+" || fatal "solc is not ${WANT_SOLC}"
 forge --version | grep -q -F "Version: ${WANT_FOUNDRY}" || fatal "forge is not ${WANT_FOUNDRY}"
 
+# NewtonDockerfile runs this as root: a throwaway HOME and the cleanup at the end keep forge's cache and the helpers' /tmp files out of the image.
+HOME=$(mktemp -d)
+export HOME
 failed=0
 # expect NAME SOURCE TEST_CASE PATTERN: compiles and runs one submission in a new folder, as judge0 does with its compile and run scripts. What the submission printed must match PATTERN, in which * stands for any text.
 # ulimit -f is the max_file_size newton-api sends: forge writes a 750 KB file for forge-std on every run.
@@ -85,4 +88,5 @@ SOLIDITY
 # The source starts with the newline newton-api and newton-web add: the error must name line 3, as the editor shows it.
 expect "compile error names the editor's line" $'\n// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\ncontract Counter { uint256 public count }\n' "" '*Solution.sol:3:*'
 
+rm -rf "${HOME}" /tmp/forge-test.err /tmp/forge-test.status
 [ ${failed} -eq 0 ] || exit 1

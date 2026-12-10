@@ -128,6 +128,7 @@ RUN RAILS_ENV=production bundle
 # below checks it is in db/languages/helpers/) is in the image too.
 COPY db/languages/helpers/ /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/newton-* && \
+    chmod 0644 /usr/local/bin/newton-solidity-foundry.toml && \
     mkdir -p /tmp/newton-mars-listing && \
     javac -Xlint:-options --release 8 -cp /usr/local/mars/mars.jar \
       -d /tmp/newton-mars-listing /usr/local/bin/NewtonTextDumpFormat.java && \
