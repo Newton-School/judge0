@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run step of judge0 language 3012. The test case arrives on stdin, as the Verilog testbench does. One line per test goes to stdout, console.log lines go to stderr.
-# forge starts one solc and one thread per CPU it may use, and isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits.
+# forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once; isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits and its fuzz inputs the same on every node.
 cpus=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
 taskset -cp "$(echo "${cpus}" | shuf -n 1)" $$ > /dev/null || exit 1
 # isolate deletes symbolic links from the sandbox folder when a step ends, so the link the compile step made is gone.
@@ -17,78 +17,85 @@ cut_lines() {
     jq -R -r '.[0:2000] | gsub("\u001b\\[[0-9;]*m"; "") | if length > 400 then .[0:400] + "..." else . end' | sed -n '1,500p; 501s/.*/... (more lines are cut)/p'
 }
 
-# -vvv adds call traces, which the cheatcode check below reads. --match-path leaves out test functions a student puts in Solution.sol.
-# The result stays in a variable because a file could go over the file size limit.
-result=$(NO_COLOR=1 forge test --json -vvv --no-network --match-path test/Solution.t.sol 2> /tmp/forge-test.err)
-status=$?
-if [ ${status} -gt 1 ] || [ -z "${result}" ]; then
-    # Exit 137 when the memory limit stopped the run: newton-api reports that exit status as Memory Limit Exceeded.
-    if [ ${status} -eq 137 ] || grep -q "solc exited with signal: 9" /tmp/forge-test.err; then
-        echo "The test run ran out of memory (memory_limit)." >&2
-        if [ ${status} -eq 137 ]; then
-            echo "Fewer tests in one test file, or fewer calls in each test, need less memory. A loop in the contract that never ends also fills it." >&2
-        elif grep -q 'forge-std/Test\.sol' test/Solution.t.sol; then
-            echo "forge-std/Test.sol brings in all of forge-std. Import only what the tests use: TestBase from forge-std/Base.sol, StdAssertions from forge-std/StdAssertions.sol, StdUtils from forge-std/StdUtils.sol." >&2
-        else
-            echo "The compiler needs less memory for a shorter test file or fewer imports." >&2
-        fi
-        exit 137
-    elif [ ${status} -eq 153 ]; then
-        echo "A file forge writes for the compiled tests is larger than the file size limit (max_file_size) allows. Fewer tests in one test file, or fewer assertions in each test, make it smaller." >&2
+# Keeps only the result lines and console.log lines of forge's JSON. A cheatcode (vm) call from another contract, or a call from another contract into the test contract's setUp or a test function, fails the whole run.
+# shellcheck disable=SC2016 # The $ names are jq variables.
+summarize='
+    def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
+    # jq 1.6 runs out of memory in gsub on a long reason with many separate runs of spaces, so the reason is cut first.
+    def one_line: tostring | .[0:2000] | gsub("[\\s\\p{Cc}]+"; " ") | .[0:300];
+    def cut: (.[0:500][] | if length > 400 then .[0:400] + "..." else . end), (if length > 500 then "... (more lines are cut)" else empty end);
+    [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
+      | [ (.value.traces // [])[] | .[1].arena ] as $arenas
+      | (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // "0x7fa9385be102ac3eac297483dd6233d62b3e1496") as $own
+      | { suite: $suite, key: .key, value: (.value | del(.traces)),
+          cheat_callers: [ $arenas[][] | .trace | select(.address == cheat_address) | .caller | select(. != $own) ],
+          forge_selectors: [ $arenas[][0:1][] | .trace | select(.address == $own and (.kind | test("CREATE") | not)) | (.data // "")[0:10] ],
+          contract_selectors: [ $arenas[][1:][] | .trace | select(.address == $own and .caller != $own) | (.data // "")[0:10] ] }
+    ] as $results
+    | ($results | map(.suite) | unique | length) as $suites
+    | { out:
+          (if ($results | length) == 0 then
+             [ "No tests found. A test is a public or external function whose name starts with \"test\" or \"invariant\", in a contract that is not abstract and whose constructor takes no arguments." ]
+           elif ($results | any(.cheat_callers | length > 0)) then
+             [ "FAIL a contract other than the test contract called a Foundry cheatcode (vm). Only the test contract may call cheatcodes." ]
+           elif ($results | map(.forge_selectors[]) | unique) as $forge_selectors | any($results[].contract_selectors[]; IN($forge_selectors[])) then
+             [ "FAIL a contract other than the test contract called setUp or a test function of the test contract. Only forge may call them." ]
+           else
+             [ $results[] | .suite as $suite | .value as $value
+               | ([ $value.reason, ($value.invariant_failures // [])[0].reason, ($value.invariant_handler_failures // [])[0].reason ] | map(select(. != null)) | .[0]) as $reason
+               | ($value.invariant_predicate_results // []) as $predicates
+               | if ($predicates | length) > 0 then
+                   # A failed handler call fails the campaign while every invariant holds: each invariant line then shows the handler failure.
+                   ($value.status == "Failure" and ($predicates | all(.status != "Failure"))) as $campaign_failed
+                   | $predicates[] | { suite: $suite, name: (.name + "()"),
+                       status: (if $campaign_failed then "Failure" else .status end),
+                       reason: (if .status == "Failure" then .reason else $reason end) }
+                 else
+                   { suite: $suite, name: .key, status: $value.status, reason: $reason }
+                 end
+             ]
+             | [ sort_by(.suite, .name)[]
+                 | (if .status == "Success" then "PASS " elif .status == "Skipped" then "SKIP " else "FAIL " end)
+                   + (if $suites > 1 then .suite + "." else "" end) + .name
+                   + (if .status == "Failure" and .reason != null then ": " + (.reason | one_line) else "" end) ]
+           end),
+        logs:
+          [ [ $results | sort_by(.suite, .key)[] | select((.value.decoded_logs // []) | length > 0)
+              | "[" + (if $suites > 1 then .suite + "." else "" end) + .key + "]", (.value.decoded_logs[] | tostring | split("\n")[] | "  " + .) ] | cut ] }'
+
+# -vvv adds the call traces the checks read. --match-path leaves out test functions a student puts in Solution.sol.
+# forge's JSON goes straight into jq: a file of it can pass max_file_size, and a copy held in bash pushed large results over the memory limit.
+# The subshell's stderr is /dev/null, so bash's "Killed" message for a process the memory limit stops stays out of stderr.
+summary=$(exec 2> /dev/null; NO_COLOR=1 forge test --json -vvv --no-network --match-path test/Solution.t.sol 2> /tmp/forge-test.err | jq -c "${summarize}"; statuses=("${PIPESTATUS[@]}"); echo "${statuses[0]}" > /tmp/forge-test.status; exit "${statuses[1]}")
+jq_status=$?
+status=$(cat /tmp/forge-test.status 2> /dev/null)
+# Exit 137 when the memory limit stopped the run: newton-api's Submit reports that exit status as Memory Limit Exceeded.
+if [ "${status}" = 137 ] || [ ${jq_status} -eq 137 ] || grep -q "solc exited with signal: 9" /tmp/forge-test.err; then
+    echo "The test run ran out of memory (memory_limit)." >&2
+    if [ "${status}" = 137 ] || [ ${jq_status} -eq 137 ]; then
+        echo "Fewer tests in one test file, or fewer calls in each test, need less memory. A loop in the contract that never ends also fills it." >&2
+    elif grep -q 'forge-std/Test\.sol' test/Solution.t.sol; then
+        echo "forge-std/Test.sol brings in all of forge-std. Import only what the tests use: TestBase from forge-std/Base.sol, StdAssertions from forge-std/StdAssertions.sol, StdUtils from forge-std/StdUtils.sol." >&2
+    else
+        echo "The compiler needs less memory for a shorter test file or fewer imports." >&2
+    fi
+    exit 137
+elif [ "${status:-1}" -gt 1 ] || [ -z "${summary}" ]; then
+    if [ "${status}" = 153 ]; then
+        echo "A file forge writes is larger than the file size limit (max_file_size) allows. A test file that imports forge-std's Base.sol, StdAssertions.sol or Test.sol needs at least 733 KB; above that, fewer tests in one test file, or fewer contracts deployed in it, make the compiled test contract smaller." >&2
     elif grep -q "Resource temporarily unavailable" /tmp/forge-test.err; then
         echo "forge could not start a thread or a process: the process limit (max_processes_and_or_threads) is too low for it." >&2
     elif grep -q "Compiler run failed" /tmp/forge-test.err; then
         echo "The tests could not be compiled with your contract." >&2
         cut_lines < /tmp/forge-test.err >&2
+    elif [ ${jq_status} -ne 0 ]; then
+        echo "The results of the test run could not be read (jq exit status ${jq_status})." >&2
     else
-        echo "The test run stopped before it produced results (forge exit status ${status})." >&2
+        echo "The test run stopped before it produced results (forge exit status ${status:-unknown})." >&2
         cut_lines < /tmp/forge-test.err >&2
     fi
     exit 1
 fi
-
-# The cheatcode check reads each result's traces before an invariant campaign becomes one line per invariant.
-# The reason is cut before gsub: jq 1.6 runs out of memory on a reason with many separate runs of spaces.
-# Both jq runs are in subshells whose stderr is /dev/null, so bash's "Killed" job message stays out of stderr.
-( set -o pipefail; printf '%s' "${result}" | jq -r '
-    def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
-    [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
-      | { suite: $suite, key: .key, value: .value,
-          test_contract: (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // "0x7fa9385be102ac3eac297483dd6233d62b3e1496"),
-          cheat_callers: [ (.value.traces // [])[] | .[1].arena[] | .trace | select(.address == cheat_address) | .caller ] }
-    ] as $results
-    | if ($results | length) == 0 then
-        "No tests found. A test is a function whose name starts with \"test\", inside a contract."
-      elif ($results | any(.test_contract as $own | .cheat_callers | any(. != $own))) then
-        "FAIL a contract other than the test contract called a Foundry cheatcode (vm). Only the test contract may call cheatcodes."
-      else
-        [ $results[] | .suite as $suite | (.value.invariant_predicate_results // []) as $predicates
-          | if ($predicates | length) > 0 and (.value.status != "Failure" or ($predicates | any(.status == "Failure"))) then
-              $predicates[] | { suite: $suite, name: (.name + "()"), status: .status, reason: .reason }
-            else
-              { suite: $suite, name: .key, status: .value.status, reason: (.value.reason // (.value.invariant_failures // [])[0].reason) }
-            end
-        ] as $tests
-        | ($tests | map(.suite) | unique | length) as $suites
-        | $tests | sort_by(.suite, .name)[]
-        | (if .status == "Success" then "PASS " elif .status == "Skipped" then "SKIP " else "FAIL " end)
-          + (if $suites > 1 then .suite + "." else "" end) + .name
-          + (if .status == "Failure" and .reason != null then ": " + (.reason | tostring | .[0:2000] | gsub("[\\s\\p{Cc}]+"; " ") | .[0:300]) else "" end)
-      end' ) 2> /dev/null
-status=$?
-if [ ${status} -eq 137 ]; then
-    echo "The test run ran out of memory (memory_limit) while its results were read. Fewer tests in one test file, or fewer calls in each test, need less memory. A loop in the contract that never ends also fills it." >&2
-    exit 137
-elif [ ${status} -ne 0 ]; then
-    echo "The results of the test run could not be read (jq exit status ${status})." >&2
-    exit 1
-fi
-
-( set -o pipefail; printf '%s' "${result}" | jq -r '
-    ([ to_entries[] | select((.value.test_results | length) > 0) ] | length) as $suites
-    | [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
-        | select((.value.decoded_logs // []) | length > 0) | { suite: $suite, name: .key, logs: .value.decoded_logs } ]
-    | [ sort_by(.suite, .name)[] | "[" + (if $suites > 1 then .suite + "." else "" end) + .name + "]", (.logs[] | split("\n")[] | "  " + .) ]
-    | (.[0:500][] | if length > 400 then .[0:400] + "..." else . end), (if length > 500 then "... (more lines are cut)" else empty end)' >&3 ) 3>&2 2> /dev/null \
-    || echo "The console.log lines of the test run could not be read." >&2
+printf '%s' "${summary}" | jq -r '.out[]'
+printf '%s' "${summary}" | jq -r '.logs[]' >&2
 exit 0

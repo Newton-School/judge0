@@ -1,6 +1,6 @@
 #!/bin/bash
 # Compile step of judge0 language 3012. Makes a Foundry project in the sandbox around the student's Solution.sol and compiles it.
-# forge starts one solc and one thread per CPU it may use, and isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits.
+# forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once; isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits.
 cpus=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
 taskset -cp "$(echo "${cpus}" | shuf -n 1)" $$ > /dev/null || exit 1
 mkdir src test && ln -s /usr/local/share/solidity-lib lib && cp /usr/local/bin/newton-solidity-foundry.toml foundry.toml || exit 1
