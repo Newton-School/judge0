@@ -863,22 +863,27 @@ SRC_SOLIDITY_BAD='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 contract Counter { uint256 public count }'
 
-SRC_SOLIDITY_OZ='// SPDX-License-Identifier: MIT
+SRC_SOLIDITY_STAKING='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
-import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
-contract Items is ERC1155 {
-    constructor() ERC1155("") {}
-    function mint(address to, uint256 id, uint256 amount) external { _mint(to, id, amount, ""); }
+interface IERC20Like { function transferFrom(address, address, uint256) external returns (bool); function transfer(address, uint256) external returns (bool); }
+contract Staking {
+    IERC20Like public immutable token;
+    mapping(address => uint256) public staked;
+    constructor(IERC20Like t) { token = t; }
+    function stake(uint256 amount) external { require(token.transferFrom(msg.sender, address(this), amount), "transfer"); staked[msg.sender] += amount; }
+    function unstake(uint256 amount) external { staked[msg.sender] -= amount; require(token.transfer(msg.sender, amount), "transfer"); }
 }'
 
-STDIN_SOLIDITY_OZ='// SPDX-License-Identifier: MIT
+STDIN_SOLIDITY_STAKING='// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 import {Test} from "forge-std/Test.sol";
-import {Items} from "../src/Solution.sol";
-contract ItemsTest is Test {
-    Items items;
-    function setUp() public { items = new Items(); }
-    function test_Mint() public { items.mint(address(0xA11CE), 1, 5); assertEq(items.balanceOf(address(0xA11CE), 1), 5); }
+import {ERC20, ERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Permit.sol";
+import {Staking, IERC20Like} from "../src/Solution.sol";
+contract Token is ERC20Permit { constructor() ERC20("Token", "TKN") ERC20Permit("Token") { _mint(msg.sender, 1000); } }
+contract StakingTest is Test {
+    Token token; Staking staking;
+    function setUp() public { token = new Token(); staking = new Staking(IERC20Like(address(token))); }
+    function test_Unstake() public { token.approve(address(staking), 100); staking.stake(100); staking.unstake(40); assertEq(token.balanceOf(address(staking)), 60); }
 }'
 
 # ────────────────────────────────────────────────────────────────────────
@@ -1042,9 +1047,9 @@ LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"mem
 t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
     $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3' "$LIMITS_SOLIDITY"
 t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
-# forge-std/Test.sol with an OpenZeppelin token needs about 185 MB, which fits only while forge runs one compiler at a time.
-t_stdin "OpenZeppelin with forge-std/Test.sol (3012)" 3012 "$SRC_SOLIDITY_OZ" "$STDIN_SOLIDITY_OZ" \
-    "PASS test_Mint()" "$LIMITS_SOLIDITY"
+# The test file deploys an OpenZeppelin token the contract does not import: on two CPUs forge ran two solc at once for it and went over 256000 KB.
+t_stdin "OpenZeppelin token in the test file (3012)" 3012 "$SRC_SOLIDITY_STAKING" "$STDIN_SOLIDITY_STAKING" \
+    "PASS test_Unstake()" "$LIMITS_SOLIDITY"
 
 # Archived languages are intentionally not tested here — the smoke test
 # verifies the *currently active* surface. See db/languages/archived.rb
