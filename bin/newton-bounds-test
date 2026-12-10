@@ -42,7 +42,7 @@
 #                         base64_encoded=true.
 #   - 3012 Solidity — HELLO, TLE and the low-memory floor are Foundry test files in stdin.
 #                     TLE is a fuzz test set to 100000000 runs. The floor imports
-#                     forge-std/Test.sol, which needs about 175 MB to compile. A looping
+#                     forge-std/Test.sol, which needs about 170 MB to compile. A looping
 #                     contract cannot be the TLE probe: the EVM gas limit ends the loop as
 #                     a failed test, which is status Accepted with a FAIL line.
 #   - 43 Plain Text — HELLO only (cat-based; can't busy-loop or alloc).

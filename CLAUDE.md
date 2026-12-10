@@ -571,7 +571,7 @@ in `judge0.conf` explain each. Summary:
   deployment names.
   As of 2026-12-10 the eight prod lines and `map.json` name
   `judge0:b199ddac…` (judge0#62), and the staging lines name
-  `judge0:ac321ecb…`, from judge0#63's branch.
+  `newton-judge0:ac321ecb…`, from judge0#63's branch.
   Prod ECR images are built by the AWS CodeBuild project `judge0` (prod
   account, `buildspec.yml`): its webhook builds every push to master and
   pushes `judge0:<sha>` plus `:latest`; a SHA already in ECR is never
