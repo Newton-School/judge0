@@ -1,8 +1,7 @@
 #!/bin/bash
 # Run step of judge0 language 3012. The test case arrives on stdin, as the Verilog testbench does. One line per test goes to stdout, console.log lines go to stderr.
-# One CPU keeps a run's threads, memory and fuzz inputs the same on every node: forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once, and isolate lets it use every CPU of the node.
-# Field 39 of /proc/self/stat is the CPU this script is running on. The kernel chose it with the node's load in view; a random or fixed CPU puts runs on one CPU while others are free.
 read -r -a stat < /proc/self/stat
+# Field 39 is the CPU the kernel put this script on. Pinning to it keeps a run's threads, memory and fuzz inputs the same on every node; a fixed or random CPU number would put runs on one CPU while others are free.
 taskset -cp "${stat[38]}" $$ > /dev/null || exit 1
 # isolate deletes symbolic links from the box when a step ends, so the link the compile step made is gone.
 ln -sfn /usr/local/share/solidity-lib lib
@@ -14,24 +13,25 @@ if ! grep -q '[^[:space:]]' test/Solution.t.sol; then
 fi
 
 # Cuts lines past 500, and characters past 400 in one line, so stderr stays under max_file_size. forge's crash report has colour codes even with NO_COLOR.
-cut_lines() {
+shorten_lines() {
     jq -R -r '.[0:2000] | gsub("\u001b\\[[0-9;]*m"; "") | if length > 400 then .[0:400] + "..." else . end' | sed -n '1,500p; 501s/.*/... (more lines are cut)/p'
 }
 
-# Keeps only the result lines and console.log lines of forge's JSON. A cheatcode (vm) call from another contract, or a call from another contract into the test contract's setUp or a test function, fails the whole run.
+# Keeps only the result lines, forge's warnings about a test contract and console.log lines of forge's JSON. A cheatcode (vm) call from another contract, or a call from another contract into the test contract's setUp or a test function, fails the whole run when forge's traces show it.
 # shellcheck disable=SC2016 # The $ names are jq variables.
 summarize='
-    def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
+    def cheatcode_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
     # forge deploys the test contract at this address; it stands in for a result that has no Deployment trace.
     def test_contract_address: "0x7fa9385be102ac3eac297483dd6233d62b3e1496";
-    # jq 1.6 gsub is slow, and runs out of memory, on a long reason with many separate runs of spaces, so the reason is cut first.
-    def one_line: tostring | (length > 600) as $long | .[0:600] | gsub("[\\s\\p{Cc}]+"; " ") | if $long or length > 300 then .[0:300] + "..." else . end;
-    def cut: (.[0:500][] | if length > 400 then .[0:400] + "..." else . end), (if length > 500 then "... (more lines are cut)" else empty end);
-    [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
+    # jq 1.6 gsub is slow, and runs out of memory, on a long text with many separate matches, so a reason and a log line are cut first.
+    def shorten_reason: tostring | (length > 600) as $long | .[0:600] | gsub("[\\s\\p{Cc}]+"; " ") | sub("^ "; "") | sub(" $"; "") | if $long or length > 300 then .[0:300] + "..." else . end;
+    def shorten_logs: (.[0:500][] | .[0:800] | (if test("\\p{Cc}") then gsub("\u001b\\[[0-9;]*m"; "") | explode | map(if . < 32 or (. >= 127 and . < 160) then 32 else . end) | implode else . end) | if length > 400 then .[0:400] + "..." else . end), (if length > 500 then "... (more lines are cut)" else empty end);
+    [ to_entries[] | (.key | split(":") | last) as $suite | (.value.warnings // [])[] | "Warning in " + $suite + ": " + tostring ] as $warnings
+    | [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
       | [ (.value.traces // [])[] | .[1].arena ] as $arenas
       | (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // test_contract_address) as $own
       | { suite: $suite, key: .key, value: (.value | del(.traces)),
-          cheat_callers: [ $arenas[][] | .trace | select(.address == cheat_address) | .caller | select(. != $own) ],
+          cheatcode_callers: [ $arenas[][] | .trace | select(.address == cheatcode_address) | .caller | select(. != $own) ],
           forge_selectors: [ $arenas[][0:1][] | .trace | select(.address == $own and (.kind | test("CREATE") | not)) | (.data // "")[0:10] ],
           contract_selectors: [ $arenas[][1:][] | .trace | select(.address == $own and .caller != $own) | (.data // "")[0:10] ] }
     ] as $results
@@ -39,7 +39,7 @@ summarize='
     | { out:
           (if ($results | length) == 0 then
              [ "No tests found. A test is a public or external function whose name starts with \"test\", \"invariant\", \"statefulFuzz\" or \"table\", in a contract that is not abstract and whose constructor takes no arguments." ]
-           elif ($results | any(.cheat_callers | length > 0)) then
+           elif ($results | any(.cheatcode_callers | length > 0)) then
              [ "FAIL a contract other than the test contract called a Foundry cheatcode (vm). Only the test contract may call cheatcodes." ]
            elif ($results | map(.forge_selectors[]) | unique) as $forge_selectors | any($results[].contract_selectors[]; IN($forge_selectors[])) then
              [ "FAIL a contract other than the test contract called setUp or a test function of the test contract. Only forge may call them." ]
@@ -61,11 +61,12 @@ summarize='
              | [ sort_by(.suite, .name)[]
                  | (if .status == "Success" then "PASS " elif .status == "Skipped" then "SKIP " else "FAIL " end)
                    + (if $suites > 1 then .suite + "." else "" end) + .name
-                   + (if .status == "Failure" and .reason != null then (.reason | one_line | if test("[^ ]") then ": " + . else "" end) else "" end) ]
+                   + (if .status == "Failure" and .reason != null then (.reason | shorten_reason | if test("[^ ]") then ": " + . else "" end) else "" end) ]
            end),
         logs:
-          [ [ $results | sort_by(.suite, .key)[] | select((.value.decoded_logs // []) | length > 0)
-              | "[" + (if $suites > 1 then .suite + "." else "" end) + .key + "]", (.value.decoded_logs[] | tostring | (if . == "" then "" else split("\n")[] end) | "  " + .) ] | cut ] }'
+          [ [ ($warnings[] | split("\n")[]),
+              ($results | sort_by(.suite, .key)[] | select((.value.decoded_logs // []) | length > 0)
+               | "[" + (if $suites > 1 then .suite + "." else "" end) + .key + "]", (.value.decoded_logs[] | tostring | (if . == "" then "" else split("\n")[] end) | "  " + .)) ] | shorten_logs ] }'
 
 summary=$(
     # Keeps bash's "Killed" message, for a process the memory limit stops, out of stderr.
@@ -95,19 +96,21 @@ elif [ "${status:-1}" -gt 1 ] || [ -z "${summary}" ] || [ ${jq_status} -ne 0 ]; 
     # forge's stderr quotes the test file's lines only when the compile fails, so this branch comes before the ones that search all of stderr.
     elif grep -q "^Error: Compiler run failed" /tmp/forge-test.err; then
         echo "The tests could not be compiled with your contract." >&2
-        cut_lines < /tmp/forge-test.err >&2
+        # solc prints its messages in source order, so an error below many warnings would be past the 500 lines kept.
+        sed '/^Warning/,/^$/d' /tmp/forge-test.err | shorten_lines >&2
     elif grep -q "^Error: Encountered invalid compiler version" /tmp/forge-test.err; then
         echo "The tests could not be compiled with your contract." >&2
-        cut_lines < /tmp/forge-test.err >&2
+        shorten_lines < /tmp/forge-test.err >&2
         version=$(solc --version | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+' | head -1)
         echo "This platform compiles with Solidity ${version}. Use a version range, for example: pragma solidity ^0.8.20;" >&2
     elif grep -q "Resource temporarily unavailable" /tmp/forge-test.err; then
         echo "forge could not start a thread or a process: the process limit (max_processes_and_or_threads) is too low for it." >&2
     elif [ ${jq_status} -ne 0 ]; then
-        echo "The results of the test run could not be read (jq exit status ${jq_status})." >&2
+        echo "The results of the test run could not be read (jq exit status ${jq_status}, forge exit status ${status:-unknown})." >&2
+        shorten_lines < /tmp/forge-test.err >&2
     else
         echo "The test run stopped before it produced results (forge exit status ${status:-unknown})." >&2
-        cut_lines < /tmp/forge-test.err >&2
+        shorten_lines < /tmp/forge-test.err >&2
     fi
     exit 1
 fi

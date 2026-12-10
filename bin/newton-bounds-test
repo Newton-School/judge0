@@ -695,7 +695,7 @@ CIRCUITRUN_LOW_MEMORY_OPTS='{"memory_limit":65536}'   # 64 MB cap; a valid 3009 
 
 echo "Target: $URL"
 echo "Bounds: cpu_time_limit=1 (TLE probe), memory_limit=65536KB / alloc 200MB (OOM probe)"
-echo "CircuitRun 3009: memory_limit=65536KB is a low-memory floor probe, not student-code OOM"
+echo "CircuitRun 3009 and Solidity 3012: memory_limit=65536KB is a low-memory floor probe, not student-code OOM"
 echo
 
 for mode in sync async; do

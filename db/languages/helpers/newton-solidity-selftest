@@ -18,7 +18,7 @@ forge --version | grep -q -F "Version: ${WANT_FOUNDRY}" || fatal "forge is not $
 HOME=$(mktemp -d)
 export HOME
 failed=0
-# expect NAME SOURCE TEST_CASE PATTERN: compiles and runs one submission in a new folder, as judge0 does with its compile and run scripts. What the submission printed must match PATTERN, in which * stands for any text.
+# expect NAME SOURCE TEST_CASE PATTERN: runs the compile helper and then the run helper on one submission in a new folder. What they print must match PATTERN, in which * stands for any text.
 expect() {
     local box got
     box=$(mktemp -d)

@@ -1,8 +1,7 @@
 #!/bin/bash
 # Compile step of judge0 language 3012. Makes a Foundry project in the sandbox around the student's Solution.sol and compiles it.
-# One CPU keeps the compile step's threads and memory the same on every node: forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once, and isolate lets it use every CPU of the node.
-# Field 39 of /proc/self/stat is the CPU this script is running on. The kernel chose it with the node's load in view; a random or fixed CPU puts runs on one CPU while others are free.
 read -r -a stat < /proc/self/stat
+# Field 39 is the CPU the kernel put this script on. Pinning to it keeps the compile step's threads and memory the same on every node; a fixed or random CPU number would put runs on one CPU while others are free.
 taskset -cp "${stat[38]}" $$ > /dev/null || exit 1
 mkdir src test && ln -s /usr/local/share/solidity-lib lib && cp /usr/local/bin/newton-solidity-foundry.toml foundry.toml || exit 1
 # Drops the newline newton-api and newton-web put before the code, so solc's line numbers match the editor's, and the byte order mark solc rejects.

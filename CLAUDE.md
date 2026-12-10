@@ -263,22 +263,26 @@ language ids exist and what they invoke. Editing it requires a
   test, sorted by name: `PASS <name>`, `SKIP <name>` or
   `FAIL <name>: <reason>`, with one line for each `invariant_` function.
   When more than one test contract has tests, each name starts with its
-  contract's name and a dot. A reason is one line, cut to 300
-  characters with `...` after it when it was longer, and a failure forge
-  gives no reason for has no `: <reason>`. forge reports some failures
-  for a whole contract: a `setUp` or constructor that fails or skips
-  prints one `setUp()` or `constructor()` line in place of that
-  contract's tests, an invariant campaign forge cannot set up (no
-  contract to call) prints one line, for the first invariant, and forge
-  1.10.1 runs no other test of a contract that has a `testFail*`
-  function. forge also runs `statefulFuzz*` functions as invariants and
-  `table*` functions as tests. An empty test file (or one of only spaces)
-  prints `No tests to run. …` and one without test functions
-  `No tests found. …`. `console.log` lines go to stderr; forge leaves
-  out an empty `console.log("")`. The four `newton-solidity-*` files
-  live in `db/languages/helpers/`; `NewtonDockerfile` runs
-  `newton-solidity-selftest`, which needs compilers Tier 16 (label
-  0.42+). Contract rules:
+  contract's name and a dot. A reason is one line, cut to 300 characters
+  with `...` after it when it was longer, and a failure forge gives no
+  reason for has no `: <reason>`. forge reports some failures for a
+  whole contract: a `setUp` that fails or skips, or a constructor that
+  skips, prints one `setUp()` line in place of that contract's tests, a
+  constructor that fails prints one `constructor()` line, an invariant
+  campaign forge cannot set up (no contract to call) prints one line,
+  for the first invariant, and forge 1.10.1 runs no other test of a
+  contract that has a `testFail*` function. forge also runs
+  `statefulFuzz*` functions as invariants and `table*` functions as
+  tests. An empty test file (or one of only spaces) prints
+  `No tests to run. …` and one without test functions
+  `No tests found. …`. `console.log` lines go to stderr, with colour
+  codes removed and other control characters turned into spaces; forge
+  leaves out an empty `console.log("")`. forge's warnings about a test
+  contract, such as a `setup()` function that should be `setUp()`, go to
+  stderr too, as `Warning in <contract>: …` lines. The four
+  `newton-solidity-*` files live in `db/languages/helpers/`;
+  `NewtonDockerfile` runs `newton-solidity-selftest`, which needs
+  compilers Tier 16 (label 0.42+). Contract rules:
   - A failing test exits 0, so its status comes from comparing
     stdout with `expected_output` (Wrong Answer); with no
     `expected_output`, a run that exits 0 is Accepted whatever its lines
@@ -287,7 +291,8 @@ language ids exist and what they invoke. Editing it requires a
     means the memory limit stopped it (newton-api's Submit reports exit
     137 as Memory Limit Exceeded). stderr gives the reason in both cases.
   - All stderr is cut to 500 lines of 400 characters, so it stays under
-    `max_file_size`.
+    `max_file_size`. When the test file does not compile, the compiler's
+    warnings are left out, so the cut cannot remove the error.
   - A hidden test case's stdout and stderr quote the test: assertion
     values, the test file's source lines when it does not compile with
     the contract, and anything the contract reverts with or logs. A caller
@@ -304,123 +309,157 @@ language ids exist and what they invoke. Editing it requires a
     takes about 183 MB on one. On one CPU a run holds 8 processes and
     threads, so `max_processes_and_or_threads` must be at least 8 (7
     stops the run), and fuzz inputs, which depend on the number of CPUs,
-    are the same on every node. The worker pod's `cpu: "1"` limit does not
-    replace the pin: it is a time quota, and forge in an isolate box counts
-    the node's CPUs. Under a one-CPU quota without the pin, on a 10-CPU
-    host, a run had 45 to 46 threads and the staking case took 337 MB.
+    are the same on every node. The worker pod's `cpu: "1"` limit does
+    not replace the pin: it is a time quota, and forge in an isolate box
+    counts the node's CPUs. Under a one-CPU quota without the pin, on a
+    10-CPU host, a run had 45 to 47 threads and the staking case took
+    about 338 MB.
   - A test file that imports forge-std's `Vm.sol`, directly or through
     another forge-std file such as `Base.sol`, `StdAssertions.sol`,
-    `StdCheats.sol`, `StdUtils.sol` or `Test.sol` (14 of forge-std's
-    other 22 files bring it in), makes forge write `out/Vm.sol/Vm.json`
-    (750,443 bytes), so `max_file_size` must be at least 733 KB; 732
-    stops the run. The compiled test contract is written under the same
-    limit and holds the creation code of every contract the test file
-    deploys: 783 KB (801,370 bytes) for a Governor test file of 27 tests,
-    and 1,469 KB, over the 1024 KB newton-api sends, for 100 tests of 20
-    calls each written out.
+    `StdCheats.sol`, `StdUtils.sol` or `Test.sol` (14 of the other 22
+    files at the top of forge-std's `src/` bring it in), makes forge
+    write `out/Vm.sol/Vm.json` (750,443 or 750,444 bytes), so
+    `max_file_size` must be at least 733 KB; 732 stops the run. The
+    compiled test contract is written under the same limit and holds the
+    creation code of every contract the test file deploys: 783 KB
+    (801,370 bytes) for a Governor test file of 27 tests, and 1,469 KB,
+    over the 1024 KB newton-api sends, for 100 tests of 20 calls each
+    written out.
   - A test file compiles in the run step, under the submission's
-    `memory_limit`. Whole-box peaks: `TestBase` from `forge-std/Base.sol`
-    and `StdAssertions` from `forge-std/StdAssertions.sol` 38 MB; adding
-    `StdCheats` or `console.sol` 90 to 93 MB; `forge-std/Test.sol` about
-    170 MB, killed at 128000 KB (stderr then names the smaller imports);
-    `Test.sol` with OpenZeppelin's ERC1155, ERC20Permit, ERC721 or
-    ERC721Enumerable in the contract 179 to 181 MB; with a Governor,
-    213 MB for 3 tests and 242 MB for 32. newton-api sets `memory_limit`
-    per question, from 256000 KB (250 MB) to 512000 KB. A Governor test
-    file of 37 tests on `forge-std/Test.sol` took 247 MB with one correct
-    contract and ran out of memory with a correct contract that imports
-    more OpenZeppelin extensions; at 320000 KB that run passed, using 249
-    to 250 MB. Raise a question's `memory_limit` when its reference run
-    comes close to the limit.
+    `memory_limit`. Whole-box peaks: `TestBase` from
+    `forge-std/Base.sol` and `StdAssertions` from
+    `forge-std/StdAssertions.sol` 38 MB; adding `StdCheats` or
+    `console.sol` 89 to 93 MB; `forge-std/Test.sol` about 170 MB, killed
+    at 128000 KB (stderr then names the smaller imports); `Test.sol`
+    with OpenZeppelin's ERC1155, ERC20Permit, ERC721 or ERC721Enumerable
+    in the contract 177 to 182 MB; with a Governor, 213 MB for 3 tests
+    and 242 MB for 32. newton-api sets `memory_limit` per question, from
+    256000 KB (250 MB) to 512000 KB. A Governor test file of 37 tests on
+    `forge-std/Test.sol` took 247 MB with one correct contract and ran
+    out of memory with a correct contract that imports more OpenZeppelin
+    extensions; at 320000 KB that run passed, using 249 to 250 MB. Raise
+    a question's `memory_limit` when its reference run comes within
+    about 45 MB of the limit: under one 100-test file on
+    `forge-std/Test.sol`, a correct token that inherits five
+    OpenZeppelin extensions took 250 MB, the whole limit, where a
+    hand-written one took 209 MB.
   - forge repeats the test contract's deployment, and what `setUp`
-    deploys, in every test's result, so memory grows with the size of the
-    test contract times the number of tests. With newton-api's limits
-    (2 s of CPU, 256000 KB) and a one-function counter contract: 100
-    tests of 20 calls in a loop took 154 MB; 50 tests of 20 calls written
-    out 156 MB; 30 tests of 20 calls and `assertEq`s 177 MB, and 40 of
-    them up to 224 MB; 175 one-call tests with the same body and an
-    `assertEq` message 219 MB, and 200 ran out of memory; with a
-    different value in each test 150 took 201 MB and 175 ran out of
-    memory. Each `assertEq` written in the test file also costs the
-    compiler about 0.2 MB (0.03 MB when the tests call one helper
+    deploys, in every test's result, so memory grows with the size of
+    the test contract times the number of tests. With newton-api's
+    limits (2 s of CPU, 256000 KB), a one-function counter contract and
+    a test file on `TestBase` and `StdAssertions`: 50 tests of 20 calls
+    written out took 153 to 158 MB; 175 one-call tests with the same
+    body and an `assertEq` message 218 to 220 MB, and 200 ran out of
+    memory; with a different value in each test 150 took 199 to 201 MB
+    and 175 ran out of memory. The same test files on
+    `forge-std/Test.sol` take more: 50 tests of 20 calls written out 216
+    MB, and 150 one-call tests with a different value in each 228 MB.
+    Each `assertEq` written in the test file also costs the compiler
+    about 0.2 MB (0.03 MB or less when the tests call one helper
     function that does the `assertEq`): on `forge-std/Test.sol` a test
-    file with 300 `assertEq` lines took 242 MB and one with 400 ran out
-    of memory. CPU on an idle host: a Governor test file of 32 tests on
-    `forge-std/Test.sol` 1.27 to 1.32 s; the invariant bullet has the
-    numbers for Foundry's default invariant settings. With other containers
-    loading the host the same runs took up to about 15% more. A question
-    with many tests needs several test cases.
+    file with 300 `assertEq` lines took 230 to 242 MB and one with 400
+    ran out of memory. In the run step forge compiles the test file
+    twice: with `--match-path` it first compiles for the list of
+    functions only, which costs 0.3 to 0.4 s of CPU on a
+    `forge-std/Test.sol` test file. CPU on an idle host: Governor test
+    files of 32 to 37 tests on `forge-std/Test.sol` took 1.1 to 1.3 s;
+    the invariant bullet has the numbers for Foundry's default invariant
+    settings. With other boxes running on the host a run takes more CPU
+    time: a 37-test Governor file that took 1.10 s alone took up to 1.40
+    s with four boxes running at once and up to 1.44 s with seven. A
+    question with many tests needs several test cases.
   - All numbers here are from arm64 (an Apple M4 Pro), two runs each.
     Production nodes are amd64, where CPU time has not been measured.
   - Each test may use 100,000,000 gas (`gas_limit`; an inline
     `forge-config` comment cannot raise it). A contract that loops
-    forever on storage writes ends as a FAIL line; one that loops forever
-    on external calls or on events fills the memory limit first
+    forever on storage writes ends as a FAIL line; one that loops
+    forever on external calls or on events fills the memory limit first
     (exit 137). A test the gas limit stops prints
     `FAIL <name>: EvmError: Revert`, the same line as a revert without a
-    reason, when a call it makes runs out of gas (2000 ERC20 transfers to
-    new addresses in one test end that way, and 1000 pass), and
-    `FAIL <name>: EvmError: OutOfGas` when the test function's own code
-    uses the gas.
+    reason, when the gas runs out inside a call the test makes, and
+    `FAIL <name>: EvmError: OutOfGas` when it runs out in the test
+    function itself. A test function that makes many calls can end with
+    either line, depending on where the last of the gas goes: 2000 ERC20
+    `transfer` calls to new addresses in one test function end with one
+    or the other, and 1000 pass.
   - The build drops one leading empty line (newton-api sends one), so
     solc's line numbers match the editor's, and a byte order mark at the
     start of `Solution.sol`; the run step drops one at the start of the
     test file. Compiler warnings about the bundled libraries' own files
     are hidden (`ignored_warnings_from`).
-  - Only the test contract may call cheatcodes (`vm`), and only forge may
-    call the test contract's `setUp` and test functions: a cheatcode call
-    from any other contract, or another contract's call to one of those
-    functions, turns the whole run into one FAIL line. forge keeps the
-    call traces of only one run of a fuzz test and of only part of an
-    invariant campaign (59 to 154 of the 800 calls of 16 runs of depth
-    50, in seven campaigns measured), so the check sees only those calls;
-    put the cases a grade depends on in unit tests. Of forge-std's
-    assertions, `assertTrue`, `assertFalse` and the comparisons of
-    `uint256`, `int256`, `address`, `bool` and `bytes32` values call a
-    cheatcode only when they fail, so a helper contract may use them; one
-    that fails in a unit test's helper turns the run into that FAIL line.
-    The assertions on strings, `bytes` and arrays, and the approximate and
-    decimal ones, call a cheatcode every time: in a helper contract they
-    turn a passing run into that FAIL line. A helper contract in the test
-    file may still deploy the student's contract with `new`
-    (`dynamic_test_linking = false`). A Foundry script the student writes
-    (`vm.startBroadcast`) gets that line when a test calls it, so a deploy
-    question asks for a plain contract that deploys.
+  - Only the test contract may call cheatcodes (`vm`), and only forge
+    may call the test contract's `setUp` and test functions: a cheatcode
+    call from any other contract, or another contract's call to one of
+    those functions, turns the whole run into one FAIL line. forge keeps
+    the call traces of only one run of a fuzz test, of only one row of a
+    table test and of only part of an invariant campaign (20 to 154 of
+    the 800 calls of 16 runs of depth 50 in the passing campaigns
+    measured, and 4 when most calls reverted), so the check sees only
+    those calls; put the cases a grade depends on in unit tests. Of
+    forge-std's assertions, `assertTrue`, `assertFalse` and the
+    comparisons of `uint256`, `int256`, `address`, `bool` and `bytes32`
+    values call a cheatcode only when they fail, so a helper contract
+    may use them; one that fails in a unit test's helper turns the run
+    into that FAIL line. The assertions on strings, `bytes` and arrays,
+    and the approximate and decimal ones, call a cheatcode every time:
+    in a helper contract they turn a passing run into that FAIL line. A
+    helper contract in the test file may still deploy the student's
+    contract with `new` (`dynamic_test_linking = false`). A Foundry
+    script the student writes (`vm.startBroadcast`) gets that line when
+    a test calls it, so a deploy question asks for a plain contract that
+    deploys.
   - An invariant test's handler is not the test contract, so it can't
     call cheatcodes either; the same forge-std assertions as in a helper
     contract are fine in a handler, and one that fails there fails the
     campaign with its message. For calls from several users, send the
     handler's calls through small forwarding contracts
-    (`function send(address target, bytes calldata data) external`
-    that does `target.call(data)`), or skip the handler: target the
-    student's contract and list the callers with `targetSender` in
-    `setUp`. Invariant tests run 16 runs of depth 50 (`[invariant]` in
+    (`function send(address target, bytes calldata data) external` that
+    does `target.call(data)`), or skip the handler: target the student's
+    contract and list the callers with `targetSender` in `setUp`.
+    Invariant tests run 16 runs of depth 50 (`[invariant]` in
     `newton-solidity-foundry.toml`, raised per test with an inline
     `forge-config` comment) with the fuzz seed. Foundry's default of 256
-    runs of depth 500 takes 1.40 to 1.44 s of CPU for a one-function
-    contract, 1.80 to 1.85 s when its test file imports
+    runs of depth 500 takes about 1.4 s of CPU for a one-function
+    contract, about 1.8 s when its test file imports
     `forge-std/Test.sol`, and more than the 2 s newton-api allows for an
-    ERC4626 vault, which takes 0.83 to 0.89 s at 16 runs of depth 50. When
+    ERC4626 vault, which takes 0.8 to 0.9 s at 16 runs of depth 50. When
     a handler call fails (an assertion in the handler, or a revert under
     `fail_on_revert`), every `invariant_` line is a FAIL: with its own
-    reason if that invariant failed too, otherwise with the handler's. An
-    `afterInvariant` failure shows on one `invariant_` line.
+    reason if that invariant failed too, otherwise with the handler's.
+    An `afterInvariant` failure shows on one `invariant_` line.
   - A test must reach the student's code through calls to a deployed
-    contract. Code from `Solution.sol` that the test contract runs itself
-    (a library function, internal or external, a free function, a
+    contract. Code from `Solution.sol` that the test contract runs
+    itself (a library function, internal or external, a free function, a
     user-defined operator, a modifier, a contract the test inherits)
-    passes the cheatcode check as the test contract, and can end the test
-    as a pass before its assertions run. Reach such code through a small
-    contract in the test file whose function returns the result, and
-    compare that result with `assertEq` on plain types in the test
+    passes the cheatcode check as the test contract, and can end the
+    test as a pass before its assertions run. Reach such code through a
+    small contract in the test file whose function returns the result,
+    and compare that result with `assertEq` on plain types in the test
     contract: a wrapper that checks inside itself, or a comparison made
     with the student's operator, passes wrong code.
+  - Take only the contract under test from `Solution.sol`. Declare the
+    events, custom errors, constants and interfaces the question
+    specifies in the test file (or import them from OpenZeppelin or
+    forge-std), and call the student's contract through such an
+    interface. `emit Token.Transfer(...)` before `vm.expectEmit`,
+    `Token.SomeError.selector`, a constant imported from `Solution.sol`
+    or a call through the student's own contract type compares the
+    student's contract with its own declarations: a wrong event, error,
+    constant or function signature passes.
+  - `vm.expectRevert(data)` passes whichever contract reverts with those
+    bytes. When the error must come from another contract (a token's
+    `ERC20InsufficientBalance` passing up through a vault), name that
+    contract: `vm.expectRevert(data, address(token))`.
   - Assert in the test function, not in `receive()`, `fallback()` or a
     callback the student's contract calls. A failing assertion there
     reverts into the contract, and a contract that ignores a low-level
     call's result or catches the revert hides it: the test passes. Let
-    those functions record what they saw in state variables, and assert
-    on them in the test function.
+    those functions record what they saw, `msg.sender` included, in
+    state variables, and assert on them in the test function. Assert
+    that `msg.sender` was the contract that should call back, or check
+    the resulting state on a contract the test deployed (such as
+    `nft.ownerOf`): the student's contract can call a public callback
+    itself, with any arguments.
   - Keep the test contract's own helper functions and state variables
     `internal`. The student's contract can call any public function of
     the test contract through `msg.sender` (forge always deploys it at
@@ -430,28 +469,37 @@ language ids exist and what they invoke. Editing it requires a
     variable set by its initializer or by the constructor, for example
     `uint256[3] internal expected = [uint256(586268941), 517691607, 858955650];`,
     and its test functions compare with that variable. The student's
-    contract can read the test contract's deployed code and run a copy of
-    it, which gives it every value a test function holds or computes: a
-    literal, a `constant`, an `immutable`, a literal `setUp` assigns, and
-    the result of a reference function a test calls. An initializer and
-    the constructor run at deployment and are not in the deployed code (a
-    reference function called only from the constructor is not either),
-    and one contract cannot read another's storage. Measured on one
-    question: such a copy got PASS on all 3 tests against expected values
-    computed in the test, in `constant`s and in `immutable`s, and FAIL on
-    all 3 against values set by an initializer or by the constructor.
-    Nothing in the run step detects the copy.
-  - Don't let a grade depend on a fuzz or invariant test: write the cases
-    a grade depends on as unit tests. Fuzz tests use a fixed seed (`seed`
-    in `newton-solidity-foundry.toml`), so one submission always gets the
-    same inputs, but the inputs can change with any edit to
-    `Solution.sol`, even a comment: the compiler's hash of the source file
-    is in the bytes forge takes values from. A wrong contract passes when
-    the inputs miss its bug, and can fail after an unrelated edit. Foundry
-    also skips a fuzz input whose call returns its assume marker, which
-    the student's contract can revert with, and forge discards an
-    invariant campaign's handler or target call that reverts with the
-    marker, even under `fail_on_revert`.
+    contract can read the test contract's deployed code and run a copy
+    of it, which gives it every value a test function holds or computes:
+    a literal, a `constant`, an `immutable`, a literal `setUp` assigns,
+    and the result of a reference function a test calls. An initializer
+    and the constructor run at deployment and are not in the deployed
+    code (a reference written as an internal function of the test
+    contract and called only from the constructor is not either), and
+    one contract cannot read another's storage. A contract the test file
+    deploys, even one only the constructor uses, stays deployed at an
+    address the student's contract can compute and call, so write a
+    reference as an internal function of the test contract, and keep
+    expected values out of the public state of helper and handler
+    contracts. Measured on one question: such a copy got PASS on all 3
+    tests against expected values computed in the test, in `constant`s
+    and in `immutable`s, and FAIL on all 3 against values set by an
+    initializer or by the constructor. Nothing in the run step detects
+    the copy.
+  - Don't let a grade depend on a fuzz, invariant or table test: write
+    the cases a grade depends on as unit tests. Fuzz tests use a fixed
+    seed (`seed` in `newton-solidity-foundry.toml`), so one submission
+    always gets the same inputs, but the inputs can change with any edit
+    to `Solution.sol`, even a comment: the compiler's hash of the source
+    file is in the bytes forge takes values from. A wrong contract
+    passes when the inputs miss its bug, and can fail after an unrelated
+    edit. Foundry also skips a fuzz input whose call returns its assume
+    marker, which the student's contract can revert with, and forge
+    discards an invariant campaign's handler or target call that reverts
+    with the marker, even under `fail_on_revert`. forge reads a table
+    test's rows, and a fuzz parameter's fixtures, through public
+    `fixture<Name>` getters of the test contract, which the student's
+    contract can call: a fixture never holds an expected value.
   - Cheatcodes that open a network connection, such as
     `vm.createSelectFork`, fail (`--no-network`). `vm.ffi` stays off: an
     inline `forge-config` comment does not turn it on, on the contract or
