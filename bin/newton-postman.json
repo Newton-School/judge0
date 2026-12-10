@@ -756,7 +756,7 @@
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "description": "Sent with base64_encoded=true, as t_ce in bin/newton-smoke-test does: source_code below is base64, and compile_output comes back base64 (wrapped every 60 characters; the test strips the line breaks before atob).\n\nDecoded source_code (line 3 has no semicolon after count):\n\n// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\ncontract Counter { uint256 public count }",
             "url": {"raw": "{{base_url}}/submissions?base64_encoded=true&wait=true&fields=stdout,stderr,status,message,compile_output", "host": ["{{base_url}}"], "path": ["submissions"], "query": [{"key": "base64_encoded", "value": "true"}, {"key": "wait", "value": "true"}, {"key": "fields", "value": "stdout,stderr,status,message,compile_output"}]},
-            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"Ly8gU1BEWC1MaWNlbnNlLUlkZW50aWZpZXI6IE1JVApwcmFnbWEgc29saWRpdHkgXjAuOC4yMDsKY29udHJhY3QgQ291bnRlciB7IHVpbnQyNTYgcHVibGljIGNvdW50IH0=\"\n}"}
+            "body": {"mode": "raw", "raw": "{\n  \"language_id\": 3012,\n  \"source_code\": \"Ci8vIFNQRFgtTGljZW5zZS1JZGVudGlmaWVyOiBNSVQKcHJhZ21hIHNvbGlkaXR5IF4wLjguMjA7CmNvbnRyYWN0IENvdW50ZXIgeyB1aW50MjU2IHB1YmxpYyBjb3VudCB9\"\n}"}
           }
         },
         {

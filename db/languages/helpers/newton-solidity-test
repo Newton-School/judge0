@@ -3,7 +3,7 @@
 # forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once; isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits and its fuzz inputs the same on every node.
 cpus=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
 taskset -cp "$(echo "${cpus}" | shuf -n 1)" $$ > /dev/null || exit 1
-# isolate deletes symbolic links from the sandbox folder when a step ends, so the link the compile step made is gone.
+# isolate deletes symbolic links from the box when a step ends, so the link the compile step made is gone.
 ln -sfn /usr/local/share/solidity-lib lib
 # solc rejects the byte order mark some editors put at the start of a file.
 sed '1s/^\xEF\xBB\xBF//' > test/Solution.t.sol
@@ -21,12 +21,14 @@ cut_lines() {
 # shellcheck disable=SC2016 # The $ names are jq variables.
 summarize='
     def cheat_address: "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
-    # jq 1.6 runs out of memory in gsub on a long reason with many separate runs of spaces, so the reason is cut first.
-    def one_line: tostring | .[0:2000] | gsub("[\\s\\p{Cc}]+"; " ") | .[0:300];
+    # forge deploys the test contract at this address; it stands in for a result that has no Deployment trace.
+    def test_contract_address: "0x7fa9385be102ac3eac297483dd6233d62b3e1496";
+    # jq 1.6 gsub is slow, and runs out of memory, on a long reason with many separate runs of spaces, so the reason is cut first.
+    def one_line: tostring | (length > 600) as $long | .[0:600] | gsub("[\\s\\p{Cc}]+"; " ") | if $long or length > 300 then .[0:300] + "..." else . end;
     def cut: (.[0:500][] | if length > 400 then .[0:400] + "..." else . end), (if length > 500 then "... (more lines are cut)" else empty end);
     [ to_entries[] | (.key | split(":") | last) as $suite | .value.test_results | to_entries[]
       | [ (.value.traces // [])[] | .[1].arena ] as $arenas
-      | (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // "0x7fa9385be102ac3eac297483dd6233d62b3e1496") as $own
+      | (([ (.value.traces // [])[] | select(.[0] == "Deployment") | .[1].arena[0].trace.address ] | last) // test_contract_address) as $own
       | { suite: $suite, key: .key, value: (.value | del(.traces)),
           cheat_callers: [ $arenas[][] | .trace | select(.address == cheat_address) | .caller | select(. != $own) ],
           forge_selectors: [ $arenas[][0:1][] | .trace | select(.address == $own and (.kind | test("CREATE") | not)) | (.data // "")[0:10] ],
@@ -45,11 +47,12 @@ summarize='
                | ([ $value.reason, ($value.invariant_failures // [])[0].reason, ($value.invariant_handler_failures // [])[0].reason ] | map(select(. != null)) | .[0]) as $reason
                | ($value.invariant_predicate_results // []) as $predicates
                | if ($predicates | length) > 0 then
-                   # A failed handler call fails the campaign while every invariant holds: each invariant line then shows the handler failure.
-                   ($value.status == "Failure" and ($predicates | all(.status != "Failure"))) as $campaign_failed
+                   # A failed handler call fails the campaign, with or without a failed invariant: each invariant that holds then shows the handler failure.
+                   (($value.invariant_handler_failures // [])[0].reason) as $handler_reason
+                   | ($value.status == "Failure" and ($handler_reason != null or ($predicates | all(.status != "Failure")))) as $campaign_failed
                    | $predicates[] | { suite: $suite, name: (.name + "()"),
                        status: (if $campaign_failed then "Failure" else .status end),
-                       reason: (if .status == "Failure" then .reason else $reason end) }
+                       reason: (if .status == "Failure" then .reason else ($handler_reason // $reason) end) }
                  else
                    { suite: $suite, name: .key, status: $value.status, reason: $reason }
                  end
@@ -63,10 +66,15 @@ summarize='
           [ [ $results | sort_by(.suite, .key)[] | select((.value.decoded_logs // []) | length > 0)
               | "[" + (if $suites > 1 then .suite + "." else "" end) + .key + "]", (.value.decoded_logs[] | tostring | split("\n")[] | "  " + .) ] | cut ] }'
 
-# -vvv adds the call traces the checks read. --match-path leaves out test functions a student puts in Solution.sol.
-# forge's JSON goes straight into jq: a file of it can pass max_file_size, and a copy held in bash pushed large results over the memory limit.
-# The subshell's stderr is /dev/null, so bash's "Killed" message for a process the memory limit stops stays out of stderr.
-summary=$(exec 2> /dev/null; NO_COLOR=1 forge test --json -vvv --no-network --match-path test/Solution.t.sol 2> /tmp/forge-test.err | jq -c "${summarize}"; statuses=("${PIPESTATUS[@]}"); echo "${statuses[0]}" > /tmp/forge-test.status; exit "${statuses[1]}")
+summary=$(
+    # Keeps bash's "Killed" message, for a process the memory limit stops, out of stderr.
+    exec 2> /dev/null
+    # -vvv adds the call traces the checks read; --match-path leaves out test functions a student puts in Solution.sol. forge's JSON goes straight into jq: a file of it can pass max_file_size, and a copy held in bash can pass memory_limit.
+    NO_COLOR=1 forge test --json -vvv --no-network --match-path test/Solution.t.sol 2> /tmp/forge-test.err | jq -c "${summarize}"
+    statuses=("${PIPESTATUS[@]}")
+    echo "${statuses[0]}" > /tmp/forge-test.status
+    exit "${statuses[1]}"
+)
 jq_status=$?
 status=$(cat /tmp/forge-test.status 2> /dev/null)
 # Exit 137 when the memory limit stopped the run: newton-api's Submit reports that exit status as Memory Limit Exceeded.
@@ -80,7 +88,7 @@ if [ "${status}" = 137 ] || [ ${jq_status} -eq 137 ] || grep -q "solc exited wit
         echo "The compiler needs less memory for a shorter test file or fewer imports." >&2
     fi
     exit 137
-elif [ "${status:-1}" -gt 1 ] || [ -z "${summary}" ]; then
+elif [ "${status:-1}" -gt 1 ] || [ -z "${summary}" ] || [ ${jq_status} -ne 0 ]; then
     if [ "${status}" = 153 ]; then
         echo "A file forge writes is larger than the file size limit (max_file_size) allows. A test file that imports forge-std's Base.sol, StdAssertions.sol or Test.sol needs at least 733 KB; above that, fewer tests in one test file, or fewer contracts deployed in it, make the compiled test contract smaller." >&2
     elif grep -q "Resource temporarily unavailable" /tmp/forge-test.err; then

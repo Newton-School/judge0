@@ -1,11 +1,10 @@
 #!/bin/bash
 # Compile step of judge0 language 3012. Makes a Foundry project in the sandbox around the student's Solution.sol and compiles it.
-# forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once; isolate lets it use every CPU of the node. One CPU keeps a run under the process and memory limits.
+# forge starts about four threads per CPU it may use and, on more than one CPU, can run two solc at once; isolate lets it use every CPU of the node. One CPU keeps the compile step's threads and memory the same on every node.
 cpus=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' | while IFS=- read -r first last; do seq "${first}" "${last:-${first}}"; done)
 taskset -cp "$(echo "${cpus}" | shuf -n 1)" $$ > /dev/null || exit 1
 mkdir src test && ln -s /usr/local/share/solidity-lib lib && cp /usr/local/bin/newton-solidity-foundry.toml foundry.toml || exit 1
-# newton-api and newton-web send one newline before the student's code. Left in, it makes solc's line numbers one more than the editor's.
-# solc also rejects the byte order mark some editors put at the start of a file.
+# Drops the newline newton-api and newton-web put before the code, so solc's line numbers match the editor's, and the byte order mark solc rejects.
 sed '1,2s/^\xEF\xBB\xBF//; 1{/^\r\{0,1\}$/d;}' Solution.sol > src/Solution.sol
 output=$(forge build --color never 2>&1)
 status=$?

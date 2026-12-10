@@ -15,7 +15,7 @@ fs_permissions = []
 dynamic_test_linking = false
 # Warnings about the bundled libraries' own files are not the student's to fix.
 ignored_warnings_from = ["lib"]
-# Foundry's default is 1073741824. With it, one test whose contract loops forever writing storage ran out of the 256000 KB newton-api sends; with this limit it ends as a FAIL line.
+# Foundry's default is 1073741824. With it, a contract that loops forever writing storage runs out of the 256000 KB newton-api sends; with this limit the test ends as a FAIL line.
 gas_limit = 100000000
 remappings = [
     "forge-std/=lib/forge-std/src/",
@@ -30,6 +30,6 @@ lint_on_build = false
 seed = "0x1"
 
 [invariant]
-# Foundry's default of 256 runs of depth 500 takes 1.4 s of CPU (arm64) for a one-function contract, most of the 2 s newton-api allows. A test can raise both with an inline forge-config comment.
+# Foundry's default of 256 runs of depth 500 takes 1.4 s of CPU (arm64) for a one-function contract, 1.8 s when the test file imports forge-std/Test.sol, and more than the 2 s newton-api allows for an ERC4626 vault. A test can raise both with an inline forge-config comment.
 runs = 16
 depth = 50

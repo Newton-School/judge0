@@ -74,7 +74,8 @@ t_mem() {
 
 # t_stdin <name> <language_id> <source_code> <stdin> <expected_substring> [<limits_json>]
 # Same as t() but also sends a stdin payload — used by HDL where the test
-# script lives in stdin and the chip definition lives in source_code.
+# script lives in stdin and the chip definition lives in source_code, and by
+# Solidity (3012), whose <limits_json> keys are merged into the request.
 t_stdin() {
     local name="$1" lid="$2" src="$3" stdin="$4" expected="$5" limits="${6:-null}"
     local payload resp
@@ -859,7 +860,9 @@ contract CounterTest is TestBase, StdAssertions {
     function test_AddWrong() public { counter.add(2); assertEq(counter.count(), 3); }
 }'
 
-SRC_SOLIDITY_BAD='// SPDX-License-Identifier: MIT
+# Starts with the newline newton-api sends before the code: the error must name line 3, as the editor shows it.
+SRC_SOLIDITY_BAD='
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 contract Counter { uint256 public count }'
 
@@ -1047,7 +1050,7 @@ LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"mem
 t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
     $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3' "$LIMITS_SOLIDITY"
 t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
-# The test file deploys an OpenZeppelin token the contract does not import: on two CPUs forge ran two solc at once for it and went over 256000 KB.
+# The test file deploys an OpenZeppelin token the contract does not import: on more than one CPU forge goes over 256000 KB, so this case fails if the helpers' one-CPU pin is lost.
 t_stdin "OpenZeppelin token in the test file (3012)" 3012 "$SRC_SOLIDITY_STAKING" "$STDIN_SOLIDITY_STAKING" \
     "PASS test_Unstake()" "$LIMITS_SOLIDITY"
 

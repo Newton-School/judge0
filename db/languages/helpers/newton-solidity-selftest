@@ -19,11 +19,11 @@ HOME=$(mktemp -d)
 export HOME
 failed=0
 # expect NAME SOURCE TEST_CASE PATTERN: compiles and runs one submission in a new folder, as judge0 does with its compile and run scripts. What the submission printed must match PATTERN, in which * stands for any text.
-# ulimit -f is the max_file_size newton-api sends: forge writes a 750 KB file for forge-std on every run.
 expect() {
     local box got
     box=$(mktemp -d)
     printf '%s' "$2" > "${box}/Solution.sol"
+    # ulimit -f 1024 is newton-api's max_file_size: a test file that imports forge-std makes forge write Vm.json (733 KB).
     got=$(cd "${box}" && ulimit -f 1024 && /usr/local/bin/newton-solidity-build 2>&1 && printf '%s' "$3" | /usr/local/bin/newton-solidity-test 2> stderr.txt)
     # shellcheck disable=SC2053
     if [[ "${got}" == $4 ]]; then

@@ -1,10 +1,10 @@
 # Compiler base is pinned to the commit SHA the compilers CI actually pushes;
 # the 0.x numbers in that repo are a doc convention, not published tags.
-# 5a5d9de = Newton-School/compilers#29 (label 0.43): #28's Tier 16 Solidity
-# (forge, solc) for lane 3012 without cast and anvil, on top of #27's
-# ESP32-S3 Wi-Fi and BLE for lane 3011 and #23's Tier 15 flex/bison for
-# lane 3010. Pushed by the compilers workflow as :<sha> and :latest
-# (digest sha256:d1b7dff8…).
+# 5a5d9de = Newton-School/compilers#29 (label 0.43): Tier 16 Solidity with
+# forge and solc only for lane 3012 (#29 dropped #28's cast, anvil and
+# ethers), on top of #27's ESP32-S3 Wi-Fi and BLE for lane 3011 and #23's
+# Tier 15 flex/bison for lane 3010. Pushed by the compilers workflow as
+# :<sha> and :latest (digest sha256:d1b7dff8…).
 FROM newtonschool/judge0-newton-compiler:5a5d9de3248619fc998203af2b8eacde1519b990 AS production
 
 
