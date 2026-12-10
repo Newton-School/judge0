@@ -72,14 +72,15 @@ t_mem() {
     _check_resp "$name" "$lid" "$expected" "$resp"
 }
 
-# t_stdin <name> <language_id> <source_code> <stdin> <expected_substring>
+# t_stdin <name> <language_id> <source_code> <stdin> <expected_substring> [<limits_json>]
 # Same as t() but also sends a stdin payload — used by HDL where the test
-# script lives in stdin and the chip definition lives in source_code.
+# script lives in stdin and the chip definition lives in source_code, and by
+# Solidity (3012), whose <limits_json> keys are merged into the request.
 t_stdin() {
-    local name="$1" lid="$2" src="$3" stdin="$4" expected="$5"
+    local name="$1" lid="$2" src="$3" stdin="$4" expected="$5" limits="${6:-null}"
     local payload resp
-    payload="$(jq -nc --arg sc "$src" --arg si "$stdin" --argjson lid "$lid" \
-        '{language_id:$lid, source_code:$sc, stdin:$si}')"
+    payload="$(jq -nc --arg sc "$src" --arg si "$stdin" --argjson lid "$lid" --argjson limits "$limits" \
+        '{language_id:$lid, source_code:$sc, stdin:$si} + ($limits // {})')"
     resp="$(curl -s -X POST "${URL}/submissions?wait=true&fields=stdout,stderr,status,message,compile_output" \
         -H 'Content-Type: application/json' -d "$payload")"
     _check_resp "$name" "$lid" "$expected" "$resp"
@@ -840,6 +841,54 @@ s : NUM ::
   ;
 %%'
 
+# Solidity 3012 — stdin is the test case: a Foundry test file.
+SRC_SOLIDITY='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+contract Counter {
+    uint256 public count;
+    function add(uint256 amount) external { count += amount; }
+}'
+
+STDIN_SOLIDITY_TEST='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {TestBase} from "forge-std/Base.sol";
+import {StdAssertions} from "forge-std/StdAssertions.sol";
+import {Counter} from "../src/Solution.sol";
+contract CounterTest is TestBase, StdAssertions {
+    Counter counter = new Counter();
+    function test_Add() public { counter.add(2); assertEq(counter.count(), 2); }
+    function test_AddWrong() public { counter.add(2); assertEq(counter.count(), 3); }
+}'
+
+# Starts with the newline newton-api sends before the code: the error must name line 3, as the editor shows it.
+SRC_SOLIDITY_BAD='
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+contract Counter { uint256 public count }'
+
+SRC_SOLIDITY_STAKING='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+interface IERC20Like { function transferFrom(address, address, uint256) external returns (bool); function transfer(address, uint256) external returns (bool); }
+contract Staking {
+    IERC20Like public immutable token;
+    mapping(address => uint256) public staked;
+    constructor(IERC20Like t) { token = t; }
+    function stake(uint256 amount) external { require(token.transferFrom(msg.sender, address(this), amount), "transfer"); staked[msg.sender] += amount; }
+    function unstake(uint256 amount) external { staked[msg.sender] -= amount; require(token.transfer(msg.sender, amount), "transfer"); }
+}'
+
+STDIN_SOLIDITY_STAKING='// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+import {Test} from "forge-std/Test.sol";
+import {ERC20, ERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Permit.sol";
+import {Staking, IERC20Like} from "../src/Solution.sol";
+contract Token is ERC20Permit { constructor() ERC20("Token", "TKN") ERC20Permit("Token") { _mint(msg.sender, 1000); } }
+contract StakingTest is Test {
+    Token token; Staking staking;
+    function setUp() public { token = new Token(); staking = new Staking(IERC20Like(address(token))); }
+    function test_Unstake() public { token.approve(address(staking), 100); staking.stake(100); staking.unstake(40); assertEq(token.balanceOf(address(staking)), 60); }
+}'
+
 # ────────────────────────────────────────────────────────────────────────
 # 0.59 trim: 25 active languages moved to archived.rb (compiler toolchains
 # dropped from newtonschool/judge0-newton-compiler:0.27). The "Archived"
@@ -991,6 +1040,19 @@ t_stdin "Lex only, no marker (3010)"     3010 "$SRC_CDLAB_LEX" 'x = 42;' \
 t_stdin "Lex + Yacc calculator (3010)"   3010 "$SRC_CDLAB_CALC" $'2+3*4\n' "value = 14"
 t "Multi-file C bundle (3010)"           3010 "$SRC_CDLAB_MULTI_C"
 t_ce "Grammar error -> Compilation Error (3010)" 3010 "$SRC_CDLAB_BAD_GRAMMAR" "bad.y:3."
+
+# ────────────────────────────────────────────────────────────────────────
+section "Solidity (3012)"
+# ────────────────────────────────────────────────────────────────────────
+# A failing test exits 0: with no expected output sent, the case checks the FAIL line.
+# newton-api's limits for a Solidity run; the server's looser defaults would hide a thread, memory or time problem.
+LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"memory_limit":256000,"stack_limit":64000,"max_processes_and_or_threads":60,"enable_per_process_and_thread_time_limit":false,"enable_per_process_and_thread_memory_limit":false,"max_file_size":1024}'
+t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \
+    $'PASS test_Add()\nFAIL test_AddWrong(): assertion failed: 2 != 3' "$LIMITS_SOLIDITY"
+t_ce "Contract error -> Compilation Error (3012)" 3012 "$SRC_SOLIDITY_BAD" "Solution.sol:3:"
+# The test file deploys an OpenZeppelin token the contract does not import: on more than one CPU forge goes over 256000 KB, so this case fails if the helpers' one-CPU pin is lost.
+t_stdin "OpenZeppelin token in the test file (3012)" 3012 "$SRC_SOLIDITY_STAKING" "$STDIN_SOLIDITY_STAKING" \
+    "PASS test_Unstake()" "$LIMITS_SOLIDITY"
 
 # Archived languages are intentionally not tested here — the smoke test
 # verifies the *currently active* surface. See db/languages/archived.rb
