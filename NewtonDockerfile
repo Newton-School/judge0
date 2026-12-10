@@ -1,10 +1,10 @@
 # Compiler base is pinned to the commit SHA the compilers CI actually pushes;
 # the 0.x numbers in that repo are a doc convention, not published tags.
-# 5a5d9de = Newton-School/compilers#29 (label 0.43): Tier 16 Solidity with
-# forge and solc only for lane 3012 (#29 dropped #28's cast, anvil and
-# ethers), on top of #27's ESP32-S3 Wi-Fi and BLE for lane 3011 and #23's
-# Tier 15 flex/bison for lane 3010. Pushed by the compilers workflow as
-# :<sha> and :latest (digest sha256:d1b7dff8…).
+# 5a5d9de = Newton-School/compilers#29 (label 0.43): Tier 16 Solidity
+# (forge and solc, without cast, anvil and ethers) for lane 3012, on top
+# of #27's ESP32-S3 Wi-Fi and BLE for lane 3011 and #23's Tier 15
+# flex/bison for lane 3010. Pushed by the compilers workflow as :<sha>
+# and :latest (digest sha256:d1b7dff8…).
 FROM newtonschool/judge0-newton-compiler:5a5d9de3248619fc998203af2b8eacde1519b990 AS production
 
 
@@ -122,8 +122,8 @@ RUN RAILS_ENV=production bundle
 # on an older compiler base BY DESIGN: an image whose 3010 or 3012 lane
 # cannot compile is never produced. newton-cdlab-selftest REQUIRES compilers
 # Tier 15 (flex, bison, libfl-dev, libbison-dev, m4; image label 0.39+), and
-# newton-solidity-selftest REQUIRES Tier 16 (forge, solc, jq; label 0.42+).
-# Keep the FROM line on a Tier 16 compilers SHA.
+# newton-solidity-selftest REQUIRES Tier 16 (forge, solc, jq, the contract
+# libraries; label 0.42+). Keep the FROM line on a Tier 16 compilers SHA.
 # The whole directory is copied, so any helper active.rb names (the lint
 # below checks it is in db/languages/helpers/) is in the image too.
 COPY db/languages/helpers/ /usr/local/bin/

@@ -1044,7 +1044,7 @@ t_ce "Grammar error -> Compilation Error (3010)" 3010 "$SRC_CDLAB_BAD_GRAMMAR" "
 # ────────────────────────────────────────────────────────────────────────
 section "Solidity (3012)"
 # ────────────────────────────────────────────────────────────────────────
-# A failing test still exits 0: with no expected output sent, the case checks the FAIL line.
+# A failing test exits 0: with no expected output sent, the case checks the FAIL line.
 # newton-api's limits for a Solidity run; the server's looser defaults would hide a thread, memory or time problem.
 LIMITS_SOLIDITY='{"cpu_time_limit":2,"cpu_extra_time":2,"wall_time_limit":6,"memory_limit":256000,"stack_limit":64000,"max_processes_and_or_threads":60,"enable_per_process_and_thread_time_limit":false,"enable_per_process_and_thread_memory_limit":false,"max_file_size":1024}'
 t_stdin "Foundry test file (3012)"            3012 "$SRC_SOLIDITY" "$STDIN_SOLIDITY_TEST" \

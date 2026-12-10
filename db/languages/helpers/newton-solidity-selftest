@@ -23,7 +23,7 @@ expect() {
     local box got
     box=$(mktemp -d)
     printf '%s' "$2" > "${box}/Solution.sol"
-    # ulimit -f 1024 is newton-api's max_file_size: a test file that imports forge-std makes forge write Vm.json (733 KB).
+    # ulimit -f 1024 is newton-api's max_file_size: a test file that imports forge-std's Base.sol makes forge write Vm.json (733 KB).
     got=$(cd "${box}" && ulimit -f 1024 && /usr/local/bin/newton-solidity-build 2>&1 && printf '%s' "$3" | /usr/local/bin/newton-solidity-test 2> stderr.txt)
     # shellcheck disable=SC2053
     if [[ "${got}" == $4 ]]; then

@@ -15,7 +15,7 @@ fs_permissions = []
 dynamic_test_linking = false
 # Warnings about the bundled libraries' own files are not the student's to fix.
 ignored_warnings_from = ["lib"]
-# Foundry's default is 1073741824. With it, a contract that loops forever writing storage runs out of the 256000 KB newton-api sends; with this limit the test ends as a FAIL line.
+# Foundry's default is 1073741824. With it, a contract that loops forever rewriting one storage slot runs out of the 256000 KB newton-api sends; with this limit the test ends as a FAIL line.
 gas_limit = 100000000
 remappings = [
     "forge-std/=lib/forge-std/src/",
@@ -26,7 +26,7 @@ remappings = [
 lint_on_build = false
 
 [fuzz]
-# Fuzz inputs depend on the seed and on how many CPUs forge uses, which the helpers fix at one: the same submission always gets the same verdict.
+# Fuzz inputs depend on the seed and on how many CPUs forge uses, which the helpers fix at one: the same submission always gets the same inputs.
 seed = "0x1"
 
 [invariant]
